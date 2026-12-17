@@ -9,7 +9,7 @@
   "branch": "telegram/draft-2026-12-17-147",
   "folder": "drafts/2026-12-17-147",
   "started": "2026-12-17T17:31:32+00:00",
-  "status": "open",
+  "status": "done",
   "count": 30,
   "files": 9,
   "links": [
@@ -97,5 +97,6 @@
     17,
     20,
     28
-  ]
+  ],
+  "finished": "2026-12-17T17:33:30+00:00"
 }
