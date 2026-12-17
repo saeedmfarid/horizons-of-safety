@@ -120,6 +120,7 @@ START_NEW = """📥 ارسال مقالهٔ تازه شروع شد.
 
 📚 چند مقاله دارید؟ همه را در همین ارسال بفرستید: پست‌های مقالهٔ اول را فوروارد کنید، /next بزنید، پست‌های مقالهٔ دوم، /next، و همین‌طور تا آخر.
 (یا همه را یک‌جا فوروارد کنید و بعد روی اولین پست هر مقاله Reply بزنید و /next بفرستید.)
+🔢 پست‌های فقط‌شماره مثل 🔟 یا 1⃣1⃣ را خودم مرز مقاله‌ها می‌گیرم؛ با آن‌ها /next لازم نیست.
 
 ✅ همه تمام شد؟ /done (فقط یک بار، در آخر)
 ✖️ منصرف شدید؟ /cancel"""
@@ -172,6 +173,8 @@ GUIDE_ARTICLE = """➕ راهنمای ارسال مقالهٔ تازه
 ۲. روی اولین پست مقالهٔ ۱ Reply بزنید و /article بفرستید.
 ۳. روی اولین پست هر مقالهٔ بعدی Reply بزنید و /next بفرستید (زیرش ✍ می‌گذارم).
 ۴. در آخر /done.
+
+🔢 اگر پیش از هر مقاله یک پست فقط‌شماره هست (مثل 🔟، 1⃣1⃣، ۱۲)، /next هم لازم نیست: آن پست‌ها را هم فوروارد کنید، روی اولین‌شان Reply با /article بزنید و بعد /done. ربات هر پست شماره‌دار را شروع یک مقاله می‌گیرد.
 
 ربات هر مقاله را جدا نگه می‌دارد.
 
@@ -955,9 +958,12 @@ def start_draft(msg: dict, kind: str, slug: str | None = None, quiet: bool = Fal
         taken = [src] + later
         PENDING.setdefault(key, []).extend(taken)
     text = START_EDIT.format(title=title) if kind == "edit" else START_NEW
+    numbers = sum(1 for m in taken if is_number_post(m.get("text") or m.get("caption")))
     if len(taken) > 1:
-        text = (f"📥 ارسال شروع شد و {lib.fa(len(taken))} پیامی را که از این پست به بعد فرستاده بودید برداشتم.\n\n"
-                "📚 چند مقاله است؟ روی اولین پست هر مقالهٔ بعدی Reply بزنید و /next بفرستید.\n"
+        how = (f"🔢 {lib.fa(numbers)} پست شماره‌دار دیدم؛ هرکدام را شروع یک مقالهٔ تازه می‌گیرم. لازم نیست /next بزنید.\n"
+               if numbers and kind == "new" else
+               "📚 چند مقاله است؟ روی اولین پست هر مقالهٔ بعدی Reply بزنید و /next بفرستید.\n")
+        text = (f"📥 ارسال شروع شد و {lib.fa(len(taken))} پیامی را که از این پست به بعد فرستاده بودید برداشتم.\n\n" + how +
                 "پست دیگری هم مانده؟ همین حالا فوروارد کنید.\n\n✅ همه تمام شد؟ /done\n✖️ منصرف شدید؟ /cancel")
     reply(msg, text)
     return meta
@@ -1007,9 +1013,20 @@ def next_article(msg: dict):
         reply(msg, NEXT_ARTICLE.format(n=lib.fa(k)))
 
 
+NUMBER_POST = re.compile(r"[\s\d۰-۹٠-٩\u20e3\ufe0f🔟#.\-–_*()]{1,24}")
+
+
+def is_number_post(text: str) -> bool:
+    """A post that is only a number, like «🔟», «1⃣1⃣» or «۱۲»: the channel's mark between articles."""
+    t = (text or "").strip()
+    return bool(t) and bool(NUMBER_POST.fullmatch(t)) and bool(re.search(r"[\d۰-۹٠-٩🔟]", t))
+
+
 def mark_articles(meta: dict) -> int:
-    """Put a heading «📄 مقالهٔ k» before the first item of each article. Returns how many articles."""
-    starts = sorted({1} | {x for x in meta.get("starts") or [] if x <= meta["count"]})
+    """Put a heading «📄 مقالهٔ k» before the first item of each article. Returns how many articles.
+    An article starts at each /next and at each number post (see is_number_post)."""
+    marks = set(meta.get("starts") or []) | set(meta.get("numbers") or [])
+    starts = sorted({1} | {x for x in marks if x <= meta["count"]})
     if len(starts) < 2:
         return 1
     path = ROOT / meta["folder"] / "content.md"
@@ -1052,6 +1069,8 @@ def add_to_draft(meta: dict, msg: dict) -> list[str]:
     meta["count"] += 1
     n = meta["count"]
     meta.setdefault("items", {})[str(msg["message_id"])] = n
+    if meta["kind"] == "new" and is_number_post(msg.get("text") or msg.get("caption")):
+        meta.setdefault("numbers", []).append(n)  # a new article starts here
     notes, lines = [], [f"\n## مورد {lib.fa(n)}\n", f"*{forward_source(msg)}*\n"]
     text = msg.get("text") or msg.get("caption") or ""
     ents = msg.get("entities") or msg.get("caption_entities") or []
@@ -1301,7 +1320,7 @@ def finish_draft(msg: dict, extra: str = ""):
     content = (folder / "content.md").read_text(encoding="utf-8") if folder.exists() else ""
     for line in content.split("\n")[3:]:
         line = re.sub(r"[*_#>`\[\]]", "", line).strip()
-        if line and not line.startswith(("مورد", "فوروارد", "نوشتهٔ", "!", "📎", "عکس", "📄 مقالهٔ", "---")):
+        if line and not is_number_post(line) and not line.startswith(("مورد", "فوروارد", "نوشتهٔ", "!", "📎", "عکس", "📄 مقالهٔ", "---")):
             first = line[:60]
             break
     if meta["kind"] == "import":
