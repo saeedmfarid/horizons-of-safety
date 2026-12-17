@@ -20,6 +20,8 @@ commands are tappable /commands (typed Persian hashtags work too).
   /suggest <text>     (or as a reply to a message) -> an issue
   /library /list /a<n> /book /c<n> /topics /search /improve
                       -> answers about the library's current content
+  /pin (group admins) -> posts and pins links to the site and every article,
+                         and keeps that message current
   /status /id /help
 
 With --announce-merged (run on a merged pull request) it tells the group that
@@ -38,6 +40,7 @@ Environment:
 from __future__ import annotations
 
 import datetime as dt
+import html
 import json
 import os
 import re
@@ -100,6 +103,7 @@ HELP = """📚 راهنمای ربات کتابخانه
 /topics  موضوع‌ها
 /search  جست‌وجو در متن مقاله‌ها و کتاب
 /improve  پیشنهادهای بهبود کتابخانه
+/pin  پین کردن پیام کتابخانه (مدیران)
 
 📘 راهنمای کامل: /guide_article · /guide_edit · /guide_fetch · /guide_fix
 
@@ -212,6 +216,7 @@ COMMANDS = [  # shown in Telegram's "/" menu
     ("topics", "موضوع‌ها"),
     ("search", "جست‌وجو در مطالب"),
     ("improve", "پیشنهادهای بهبود کتابخانه"),
+    ("pin", "پین پیام کتابخانه (مدیران)"),
 ]
 
 # Persian hashtag keywords -> commands (typed by hand; tapping a hashtag in
@@ -220,7 +225,7 @@ KEYWORDS = {
     "راهنما": "help", "کمک": "help",
     "راهنما_مقاله": "guide_article", "راهنمای_مقاله": "guide_article",
     "راهنما_ویرایش": "guide_edit", "شروع": "article", "پایان": "done", "تمام": "done",
-    "لغو": "cancel", "بیاور": "fetch", "دریافت": "fetch",
+    "لغو": "cancel", "پین": "pin", "بیاور": "fetch", "دریافت": "fetch",
     "راهنما_اصلاح": "guide_fix", "راهنمای_اصلاح": "guide_fix",
     "مقاله": "article", "مقاله_جدید": "article", "افزودن_مقاله": "article",
     "اصلاح": "fix", "ویرایش": "edit",
@@ -413,10 +418,13 @@ def sync_main(force: bool = False):
     global _synced
     if DRY or (not force and time.monotonic() - _synced < 30):
         return
+    before = sh("git", "rev-parse", "HEAD", check=False)
     sh("git", "fetch", "-q", "origin", "main", check=False)
     sh("git", "checkout", "-q", "-f", "-B", "main", "origin/main", check=False)
     sh("git", "clean", "-fdq", "docs", "drafts", check=False)
     _synced = time.monotonic()
+    if before != sh("git", "rev-parse", "HEAD", check=False):
+        refresh_pin_quietly()  # the library changed
 
 
 # ------------------------------------------------------------------ commands
@@ -715,6 +723,97 @@ def announce_merged():
             tg("sendMessage", chat_id=CHAT_ID, text=text, disable_web_page_preview="true")
         except TelegramError as e:
             print(f"could not announce: {e}", file=sys.stderr)
+        refresh_pin_quietly()
+
+
+# ------------------------------------------------------------------ pinned message
+# /pin (group admins) posts and pins a message with links to the site, every
+# article, the book and the topics. The bot keeps that message current: it
+# edits it when the library changes (at the start of each run, when main
+# moves during a run, and after a merge).
+PIN_HEAD = "📚 کتابخانهٔ اندیشه پنهان"
+
+
+def pin_text() -> str:
+    def a(url: str, label: str) -> str:
+        return f'<a href="{html.escape(url)}">{html.escape(label)}</a>'
+
+    items, bk = lib.articles(), lib.book()
+    head = (f"<b>{PIN_HEAD}</b>\n"
+            f"همهٔ مقاله‌ها و کتاب‌ها، رایگان و یک‌جا:\n🌐 {a(SITE + '/', 'ورود به کتابخانه')}\n\n"
+            f"📘 کتاب: {a(bk['url'], bk['title'])} ({lib.fa(len(bk['chapters']))} بخش)\n\n"
+            f"📄 مقاله‌ها ({lib.fa(len(items))})، تازه‌ترین بالا:\n")
+    tail = (f"\n\n🏷 {a(SITE + '/articles/topics/', 'مرور موضوعی')} · "
+            f"💬 {a(SITE + '/contribute/', 'نظر و مشارکت')}\n"
+            "🤖 راهنمای ربات: /help")
+    lines = [f"{lib.fa(x['n'])}. {a(x['url'], x['title'])}" for x in reversed(items)]
+    while lines and len(head + "\n".join(lines) + tail) > 3900:  # a message holds 4096 characters
+        lines = lines[:-1]
+    more = len(items) - len(lines)
+    if more:
+        lines.append(f"… و {lib.fa(more)} مقالهٔ دیگر: {a(SITE + '/articles/', 'فهرست کامل')}")
+    return head + "\n".join(lines) + tail
+
+
+def plain(markup: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", markup)).strip()
+
+
+_bot_id = None
+
+
+def bot_id() -> int | None:
+    global _bot_id
+    if _bot_id is None:
+        _bot_id = tg("getMe")["result"]["id"]
+    return _bot_id
+
+
+def refresh_pin(create: bool = False) -> str:
+    """Bring the pinned library message up to date. Returns what was done."""
+    if not CHAT_ID:
+        return ""
+    text = pin_text()
+    pinned = tg("getChat", chat_id=CHAT_ID)["result"].get("pinned_message") or {}
+    ours = (pinned.get("from") or {}).get("id") == bot_id() and (pinned.get("text") or "").startswith(PIN_HEAD)
+    if ours:
+        if (pinned.get("text") or "").strip() == plain(text):
+            return "unchanged"
+        tg("editMessageText", chat_id=CHAT_ID, message_id=pinned["message_id"], text=text,
+           parse_mode="HTML", disable_web_page_preview="true")
+        print(f"pinned message {pinned['message_id']} updated")
+        return "updated"
+    if not create:
+        return ""
+    sent = tg("sendMessage", chat_id=CHAT_ID, text=text, parse_mode="HTML",
+              disable_web_page_preview="true")["result"]
+    tg("pinChatMessage", chat_id=CHAT_ID, message_id=sent["message_id"])
+    print(f"pinned message {sent['message_id']}")
+    return "pinned"
+
+
+def refresh_pin_quietly():
+    try:
+        refresh_pin()
+    except (TelegramError, OSError) as e:
+        print(f"could not update the pinned message: {e}", file=sys.stderr)
+
+
+def cmd_pin(msg: dict):
+    user = (msg.get("from") or {}).get("id")
+    status = tg("getChatMember", chat_id=msg["chat"]["id"], user_id=user)["result"].get("status")
+    if status not in ("creator", "administrator"):
+        reply(msg, "⛔ پین کردن فقط کار مدیران گروه است.")
+        return
+    sync_main(force=True)
+    try:
+        done = refresh_pin(create=True)
+    except TelegramError as e:
+        reply(msg, f"❌ نتوانستم پیام را پین کنم. ربات باید در گروه اجازهٔ «Pin messages» داشته باشد.\n({e})")
+        return
+    reply(msg, {"pinned": "📌 پیام کتابخانه پین شد. با هر مقالهٔ تازه خودم به‌روزش می‌کنم.",
+                "updated": "📌 پیام پین‌شده به‌روز شد.",
+                "unchanged": "📌 پیام پین‌شده همین حالا به‌روز است."}.get(done, "📌 انجام شد."))
 
 
 # ------------------------------------------------------------------ drafts
@@ -1298,6 +1397,7 @@ def handle(msg: dict):
                "done": lambda: finish_draft(msg), "end": lambda: finish_draft(msg),
                "cancel": lambda: cancel_draft(msg),
                "fetch": lambda: cmd_fetch(msg, arg),
+               "pin": lambda: cmd_pin(msg),
                "suggest_here": lambda: cmd_suggest(without_reply(msg), arg),
                "fix": lambda: cmd_fix(msg, arg), "suggest": lambda: cmd_suggest(msg, arg),
                "status": lambda: cmd_status(msg)}
@@ -1345,6 +1445,7 @@ def main():
                 [{"command": c, "description": d} for c, d in COMMANDS], ensure_ascii=False))
         except (TelegramError, OSError) as e:
             print(f"could not set the command menu: {e}", file=sys.stderr)
+        refresh_pin_quietly()
     try:
         listen()
     finally:
@@ -1386,6 +1487,8 @@ def listen():
             except Exception as e:  # one bad message must not block the queue
                 print(f"error on update {upd['update_id']}: {e!r}", file=sys.stderr)
         flush_all()  # one commit per draft for the whole batch
+        if not DRY and time.monotonic() - _synced > 600:
+            sync_main()  # notice merges even when nobody writes
         total += len(updates)
         if updates:
             active = time.monotonic()
