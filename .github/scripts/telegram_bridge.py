@@ -5,8 +5,10 @@ Runs on a schedule in GitHub Actions. It reads new messages that the bot
 received (Bot API getUpdates), and for each command from the allowed group:
 
 Members need no technical knowledge: every command also has a Persian
-hashtag form (#مقاله, #اصلاح, #پیشنهاد, #راهنما, #فهرست, #وضعیت), new members
-are welcomed, and "سلام" gets an introduction. With --announce-merged (run
+hashtag form (#مقاله, #اصلاح, #پیشنهاد, #راهنما, #فهرست, #وضعیت), a bare
+/article, /fix or /suggest answers with a prompt that members reply to,
+"غلط: … / درست: …" lines alone are a fix, new members are welcomed, and
+"سلام" gets an introduction. With --announce-merged (run
 on a merged pull request) it tells the group that the change is going live.
 
   /article            (as a reply to a post, or as the caption of a photo/file)
@@ -65,77 +67,94 @@ GREETING = """سلام 👋 من ربات کتابخانهٔ «اندیشه پن
 
 هر چیزی که اینجا برای کتابخانه بفرستید، به‌صورت «درخواست تغییر» برای مدیر سایت ثبت می‌شود و بعد از تأیید او روی سایت می‌رود. لازم نیست چیزی از گیت‌هاب یا برنامه‌نویسی بدانید.
 
-برای دیدن کارهایی که می‌توانید بکنید بنویسید:
-#راهنما
+برای دیدن کارهایی که می‌توانید بکنید، روی این بزنید:
+/help
 
-⏱ من هر ۱۰ دقیقه پیام‌ها را می‌خوانم؛ پس جوابم چند دقیقه طول می‌کشد."""
+⏱ اولین جواب من ممکن است چند دقیقه طول بکشد؛ بعد از آن تا ۱۰ دقیقه فوری جواب می‌دهم."""
 
 HELP = """📚 راهنمای ربات کتابخانه
+روی هر دستور آبی بزنید:
 
-۱) ➕ افزودن مقالهٔ تازه
-پست مقاله را در گروه بفرستید (متن، یا عکس با متن، یا فایل Word/PDF). بعد روی همان پست «Reply» بزنید و بنویسید:
-#مقاله
-راهنمای کامل: #راهنما_مقاله
+➕ افزودن مقالهٔ تازه
+/article
 
-۲) ✏️ اصلاح یک غلط یا جمله
-بنویسید:
-#اصلاح
-غلط: متنی که الان در سایت هست
-درست: متنی که باید جایش بیاید
-راهنمای کامل: #راهنما_اصلاح
+✏️ اصلاح یک غلط یا جمله در سایت
+/fix
 
-۳) 💬 نظر، نقد یا پیشنهاد
-#پیشنهاد و بعد متن پیشنهادتان
+💬 نظر، نقد یا پیشنهاد
+/suggest
 
-۴) 📋 فهرست مقاله‌ها و نام کوتاه هرکدام
-#فهرست
+📋 فهرست مقاله‌ها
+/list
 
-۵) ⏳ کارهایی که منتظر تأیید مدیرند
-#وضعیت
+⏳ کارهایی که منتظر تأیید مدیرند
+/status
+
+📖 راهنمای کامل: /guide_article و /guide_fix
 
 🌐 سایت: {site}
-⏱ جواب من تا ۱۰ دقیقه طول می‌کشد. هیچ چیزی بدون تأیید مدیر روی سایت نمی‌رود؛ پس نگران خراب شدن چیزی نباشید."""
+هیچ چیزی بدون تأیید مدیر روی سایت نمی‌رود؛ پس نگران خراب شدن چیزی نباشید."""
+
+# The bot's own prompts: a member answers one by replying to it. Their first
+# line identifies them, so keep it unique.
+ARTICLE_PROMPT = """➕ ارسال مقالهٔ تازه
+مقاله را در پاسخ (Reply) به همین پیام بفرستید:
+• متن مقاله: خط اول عنوان، بقیه متن، هشتگ‌ها (مثل #فلسفه) موضوع‌ها
+• یا عکس با متن زیرش (عکس جلد مقاله می‌شود)
+• یا فایل Word (برای مقالهٔ طولانی) یا PDF
+
+راهنمای کامل: /guide_article"""
+
+FIX_PROMPT = """✏️ اصلاح متن سایت
+در پاسخ (Reply) به همین پیام، دو خط بنویسید:
+
+غلط: متنی که الان در سایت هست
+درست: متنی که باید جایش بیاید
+
+راهنمای کامل: /guide_fix"""
+
+SUGGEST_PROMPT = """💬 ثبت نظر یا پیشنهاد
+نظر، نقد یا پیشنهادتان را در پاسخ (Reply) به همین پیام بنویسید."""
 
 GUIDE_ARTICLE = """➕ راهنمای افزودن مقاله، قدم‌به‌قدم
 
-۱. مقاله را مثل یک پست معمولی در گروه بفرستید:
+۱. روی /article بزنید.
+۲. ربات پیامی می‌فرستد. روی آن پیام «Reply» بزنید و مقاله را بفرستید:
    • خط اول = عنوان مقاله
    • بقیه = متن مقاله
    • هشتگ‌ها (مثل #فلسفه #عرفان) = موضوع‌های مقاله
    • اگر عکس دارد، متن را زیر عکس بنویسید؛ عکس جلد مقاله می‌شود.
+   • اگر مقاله طولانی است، فایل Word آن را بفرستید. فایل PDF هم به‌عنوان نسخهٔ قابل دانلود گذاشته می‌شود.
+۳. لینک درخواست را جواب می‌دهم. بعد از تأیید مدیر، خبر انتشار را همین‌جا می‌دهم.
 
-۲. اگر مقاله طولانی است (بیشتر از یک پیام تلگرام)، فایل Word آن را بفرستید؛ متن کامل از فایل خوانده می‌شود. فایل PDF هم به‌عنوان نسخهٔ قابل دانلود گذاشته می‌شود.
-
-۳. روی همان پست یا فایل «Reply» بزنید و فقط بنویسید:
-#مقاله
-
-۴. تا ۱۰ دقیقه بعد لینک درخواست را جواب می‌دهم. بعد از تأیید مدیر، در همین گروه خبر انتشار را می‌دهم.
+💡 مقاله از قبل در گروه هست؟ روی همان پست «Reply» بزنید، / را تایپ کنید و از منو article را انتخاب کنید.
 
 💡 برای جایگزین کردن کل متن یک مقالهٔ موجود: روی متن یا فایل Word جدید Reply بزنید و بنویسید:
-#جایگزینی نام-مقاله
-(نام مقاله را با #فهرست ببینید)"""
+/update نام-کوتاه-مقاله
+(نام کوتاه را با /list ببینید)"""
 
 GUIDE_FIX = """✏️ راهنمای اصلاح، قدم‌به‌قدم
 
 ۱. در سایت، جمله یا کلمهٔ اشتباه را پیدا کنید و کپی کنید.
-۲. در گروه یک پیام با این شکل بفرستید:
+۲. در گروه یک پیام با این شکل بفرستید (یا روی /fix بزنید و به پیام ربات Reply کنید):
 
-#اصلاح
 غلط: سلام دنیا
 درست: سلام، دنیا
 
 • لازم نیست بگویید در کدام مقاله است؛ خودم پیدا می‌کنم.
 • چند کلمه از قبل و بعد اشتباه را هم بیاورید تا جای آن دقیق معلوم شود.
-• اگر آن متن در چند مقاله آمده باشد، نام مقاله را بعد از #اصلاح بنویسید، مثلاً:
-#اصلاح repetition
-(نام مقاله‌ها را با #فهرست ببینید)
+• اگر آن متن در چند مقاله آمده باشد، نام کوتاه مقاله را در خط اول بنویسید، مثلاً:
+repetition
+غلط: …
+درست: …
+(نام کوتاه مقاله‌ها را با /list ببینید)
 
-۳. تا ۱۰ دقیقه بعد لینک درخواست را جواب می‌دهم؛ بعد از تأیید مدیر روی سایت می‌رود."""
+۳. لینک درخواست را جواب می‌دهم؛ بعد از تأیید مدیر روی سایت می‌رود."""
 
 WELCOME = """{name} عزیز، به گروه کتابخانهٔ «اندیشه پنهان» خوش آمدید 🌱
 
 اینجا می‌توانید مقالهٔ تازه بفرستید، غلط‌های سایت را اصلاح کنید یا پیشنهاد بدهید؛ بدون نیاز به دانش فنی.
-برای شروع بنویسید: #راهنما"""
+برای شروع روی این بزنید: /help"""
 
 COMMANDS = [  # shown in Telegram's "/" menu
     ("help", "راهنمای ربات"),
@@ -144,9 +163,12 @@ COMMANDS = [  # shown in Telegram's "/" menu
     ("suggest", "ثبت نظر یا پیشنهاد"),
     ("list", "فهرست مقاله‌ها"),
     ("status", "درخواست‌های منتظر تأیید"),
+    ("guide_article", "راهنمای کامل افزودن مقاله"),
+    ("guide_fix", "راهنمای کامل اصلاح متن"),
 ]
 
-# Persian hashtag keywords -> commands
+# Persian hashtag keywords -> commands (typed by hand; tapping a hashtag in
+# Telegram searches for it, so the bot's own texts show the / commands)
 KEYWORDS = {
     "راهنما": "help", "کمک": "help",
     "راهنما_مقاله": "guide_article", "راهنمای_مقاله": "guide_article",
@@ -470,7 +492,7 @@ def find_article(arg: str, msg: dict) -> str | None:
     """Article slug from a slug, a page address or part of a title."""
     key = arg.strip().strip("/").split("/")[-1].strip()
     if not key:
-        reply(msg, "⚠️ نام مقاله را هم بنویسید. نام‌ها را با #فهرست ببینید.")
+        reply(msg, "⚠️ نام کوتاه مقاله را هم بنویسید. نام‌ها را با /list ببینید.")
         return None
     if (ARTICLES / key / "index.md").exists():
         return key
@@ -481,7 +503,7 @@ def find_article(arg: str, msg: dict) -> str | None:
         reply(msg, "⚠️ چند مقاله با این نام هست؛ نام دقیق را بنویسید:\n" +
               "\n".join(f"• {t}\n   {s_}" for s_, t in hits[:10]))
     else:
-        reply(msg, f"⚠️ مقاله‌ای با نام «{key}» پیدا نشد. فهرست مقاله‌ها را با #فهرست ببینید.")
+        reply(msg, f"⚠️ مقاله‌ای با نام «{key}» پیدا نشد. فهرست مقاله‌ها را با /list ببینید.")
     return None
 
 
@@ -491,7 +513,7 @@ def cmd_update(msg: dict, arg: str):
         return
     src = msg.get("reply_to_message")
     if not src:
-        reply(msg, "⚠️ #جایگزینی را در پاسخ (Reply) به متن جدید یا فایل Word بفرستید.")
+        reply(msg, "⚠️ /update را در پاسخ (Reply) به متن جدید یا فایل Word بفرستید.\nراهنما: /guide_article")
         return
     branch = f"telegram/update-{slug}-{msg['message_id']}"
     fresh_branch(branch)
@@ -528,7 +550,7 @@ def cmd_suggest(msg: dict, arg: str):
                                 src.get("entities") or src.get("caption_entities"))
         text = (text + "\n\n" if text else "") + "> " + quoted.replace("\n", "\n> ")
     if not text:
-        reply(msg, "⚠️ متن پیشنهاد را بعد از #پیشنهاد بنویسید، مثلاً:\n#پیشنهاد در مقالهٔ تکرار، بخش نیچه منبع ندارد.")
+        reply(msg, SUGGEST_PROMPT)
         return
     first = re.sub(r"\s+", " ", arg.strip() or "پیشنهاد از گروه تلگرام")[:70]
     body = f"{text}\n\n---\nارسال از گروه تلگرام توسط **{sender(msg)}**"
@@ -567,8 +589,7 @@ def cmd_fix(msg: dict, arg: str):
     first, _, rest = arg.partition("\n")
     pair = parse_fix(arg)
     if not pair:
-        reply(msg, "⚠️ متن اصلاح را به این شکل بنویسید:\n\n#اصلاح\nغلط: متن فعلی\nدرست: متن درست\n\n" +
-              "راهنمای کامل: #راهنما_اصلاح")
+        reply(msg, FIX_PROMPT)
         return
     old, new = pair
     if len(norm(old)) < 4:
@@ -592,7 +613,7 @@ def cmd_fix(msg: dict, arg: str):
     if len(hits) > 1 or hits[0][1] > 1:
         where = "\n".join(f"• {p.relative_to(ROOT / 'docs')} ({n} بار)" for p, n in hits[:8])
         reply(msg, "⚠️ این متن در بیش از یک جا آمده:\n" + where +
-              "\n\nچند کلمه از قبل و بعد آن را هم بیاورید، یا نام مقاله را بعد از #اصلاح بنویسید.")
+              "\n\nچند کلمه از قبل و بعد آن را هم بیاورید، یا نام کوتاه مقاله را در خط اول بنویسید (با /list ببینید).")
         return
     page = hits[0][0]
     rel = page.relative_to(ROOT)
@@ -666,12 +687,44 @@ def parse_command(text: str) -> tuple[str, str] | None:
     return None
 
 
+def first_line(text: str) -> str:
+    return (text or "").split("\n", 1)[0].strip()
+
+
+def prompt_answer(msg: dict, text: str) -> tuple[str, str] | None:
+    """A reply to one of the bot's prompts, or bare "غلط: … / درست: …" lines."""
+    src = msg.get("reply_to_message") or {}
+    if (src.get("from") or {}).get("is_bot"):
+        head = first_line(src.get("text"))
+        if head == first_line(ARTICLE_PROMPT):
+            return "article_here", ""
+        if head == first_line(FIX_PROMPT):
+            return "fix", text
+        if head == first_line(SUGGEST_PROMPT):
+            return "suggest_here", text
+    if parse_fix(text) and re.match(r"\s*([^\n]*\n\s*)?(غلط|اشتباه)\s*[:：]", text):
+        return "fix", text
+    return None
+
+
+def without_reply(msg: dict) -> dict:
+    return {k: v for k, v in msg.items() if k != "reply_to_message"}
+
+
+def cmd_article_or_prompt(msg: dict, arg: str):
+    if msg.get("reply_to_message") or arg.strip() or msg.get("photo") or msg.get("document"):
+        cmd_article(msg)
+    else:  # a bare /article: ask for the article
+        reply(msg, ARTICLE_PROMPT)
+
+
 def handle(msg: dict):
     if msg.get("new_chat_members"):
         if str(msg["chat"]["id"]) == CHAT_ID:
             greet_new_members(msg)
         return
-    parsed = parse_command(msg.get("text") or msg.get("caption") or "")
+    text = msg.get("text") or msg.get("caption") or ""
+    parsed = parse_command(text) or prompt_answer(msg, text)
     if not parsed:
         return
     cmd, arg = parsed
@@ -683,7 +736,10 @@ def handle(msg: dict):
     if cmd in simple:
         reply(msg, simple[cmd])
         return
-    actions = {"article": lambda: cmd_article(msg), "update": lambda: cmd_update(msg, arg),
+    actions = {"article": lambda: cmd_article_or_prompt(msg, arg),
+               "article_here": lambda: cmd_article(without_reply(msg)),
+               "suggest_here": lambda: cmd_suggest(without_reply(msg), arg),
+               "update": lambda: cmd_update(msg, arg),
                "fix": lambda: cmd_fix(msg, arg), "suggest": lambda: cmd_suggest(msg, arg),
                "list": lambda: cmd_list(msg), "status": lambda: cmd_status(msg)}
     if cmd not in actions:
