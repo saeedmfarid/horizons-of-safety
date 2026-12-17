@@ -4,10 +4,17 @@
 Runs on a schedule in GitHub Actions. It reads new messages that the bot
 received (Bot API getUpdates), and for each command from the allowed group:
 
+Members need no technical knowledge: every command also has a Persian
+hashtag form (#مقاله, #اصلاح, #پیشنهاد, #راهنما, #فهرست, #وضعیت), new members
+are welcomed, and "سلام" gets an introduction. With --announce-merged (run
+on a merged pull request) it tells the group that the change is going live.
+
   /article            (as a reply to a post, or as the caption of a photo/file)
                       -> a pull request that adds a new article
   /update <slug>      (as a reply to the new text or a .docx)
                       -> a pull request that replaces the text of an article
+  /fix [slug]         with lines "غلط: …" and "درست: …" -> a pull request that
+                      corrects that text wherever it is on the site
   /suggest <text>     (or as a reply to a message)
                       -> an issue with the suggestion or criticism
   /id                 -> replies with the chat id (to configure the bridge)
@@ -49,19 +56,104 @@ ALLOWED = {u.strip() for u in os.environ.get("TELEGRAM_ALLOWED_USERS", "").split
 DRY = os.environ.get("DRY_RUN") == "1"
 API = f"https://api.telegram.org/bot{TOKEN}"
 
-HELP = """راهنمای بات کتابخانه:
+BOT = "ربات کتابخانهٔ اندیشه پنهان"
 
-/article — این دستور را در «پاسخ» (Reply) به پست مقاله بفرستید، یا زیر عکس/فایل بنویسید. یک Pull Request برای افزودن مقاله ساخته می‌شود.
- • خط اول متن = عنوان مقاله
- • هشتگ‌ها (مثل #فلسفه) = موضوع‌ها
- • عکس = جلد؛ فایل Word = متن کامل؛ فایل PDF = نسخهٔ دانلودی
- • مقالهٔ بلندتر از یک پیام تلگرام را به‌صورت فایل Word بفرستید.
+GREETING = """سلام 👋 من ربات کتابخانهٔ «اندیشه پنهان» هستم.
 
-/update نام-مقاله — در پاسخ به متن جدید یا فایل Word؛ متن آن مقاله را جایگزین می‌کند (Pull Request). نام مقاله همان بخش آخر نشانی صفحه است، مثلاً repetition.
+هر چیزی که اینجا برای کتابخانه بفرستید، به‌صورت «درخواست تغییر» برای مدیر سایت ثبت می‌شود و بعد از تأیید او روی سایت می‌رود. لازم نیست چیزی از گیت‌هاب یا برنامه‌نویسی بدانید.
 
-/suggest متن — نظر، نقد یا پیشنهاد را به‌صورت Issue ثبت می‌کند (یا در پاسخ به یک پیام).
+برای دیدن کارهایی که می‌توانید بکنید بنویسید:
+#راهنما
 
-/id — شناسهٔ این گروه را نشان می‌دهد."""
+⏱ من هر ۱۰ دقیقه پیام‌ها را می‌خوانم؛ پس جوابم چند دقیقه طول می‌کشد."""
+
+HELP = """📚 راهنمای ربات کتابخانه
+
+۱) ➕ افزودن مقالهٔ تازه
+پست مقاله را در گروه بفرستید (متن، یا عکس با متن، یا فایل Word/PDF). بعد روی همان پست «Reply» بزنید و بنویسید:
+#مقاله
+راهنمای کامل: #راهنما_مقاله
+
+۲) ✏️ اصلاح یک غلط یا جمله
+بنویسید:
+#اصلاح
+غلط: متنی که الان در سایت هست
+درست: متنی که باید جایش بیاید
+راهنمای کامل: #راهنما_اصلاح
+
+۳) 💬 نظر، نقد یا پیشنهاد
+#پیشنهاد و بعد متن پیشنهادتان
+
+۴) 📋 فهرست مقاله‌ها و نام کوتاه هرکدام
+#فهرست
+
+۵) ⏳ کارهایی که منتظر تأیید مدیرند
+#وضعیت
+
+🌐 سایت: {site}
+⏱ جواب من تا ۱۰ دقیقه طول می‌کشد. هیچ چیزی بدون تأیید مدیر روی سایت نمی‌رود؛ پس نگران خراب شدن چیزی نباشید."""
+
+GUIDE_ARTICLE = """➕ راهنمای افزودن مقاله، قدم‌به‌قدم
+
+۱. مقاله را مثل یک پست معمولی در گروه بفرستید:
+   • خط اول = عنوان مقاله
+   • بقیه = متن مقاله
+   • هشتگ‌ها (مثل #فلسفه #عرفان) = موضوع‌های مقاله
+   • اگر عکس دارد، متن را زیر عکس بنویسید؛ عکس جلد مقاله می‌شود.
+
+۲. اگر مقاله طولانی است (بیشتر از یک پیام تلگرام)، فایل Word آن را بفرستید؛ متن کامل از فایل خوانده می‌شود. فایل PDF هم به‌عنوان نسخهٔ قابل دانلود گذاشته می‌شود.
+
+۳. روی همان پست یا فایل «Reply» بزنید و فقط بنویسید:
+#مقاله
+
+۴. تا ۱۰ دقیقه بعد لینک درخواست را جواب می‌دهم. بعد از تأیید مدیر، در همین گروه خبر انتشار را می‌دهم.
+
+💡 برای جایگزین کردن کل متن یک مقالهٔ موجود: روی متن یا فایل Word جدید Reply بزنید و بنویسید:
+#جایگزینی نام-مقاله
+(نام مقاله را با #فهرست ببینید)"""
+
+GUIDE_FIX = """✏️ راهنمای اصلاح، قدم‌به‌قدم
+
+۱. در سایت، جمله یا کلمهٔ اشتباه را پیدا کنید و کپی کنید.
+۲. در گروه یک پیام با این شکل بفرستید:
+
+#اصلاح
+غلط: سلام دنیا
+درست: سلام، دنیا
+
+• لازم نیست بگویید در کدام مقاله است؛ خودم پیدا می‌کنم.
+• چند کلمه از قبل و بعد اشتباه را هم بیاورید تا جای آن دقیق معلوم شود.
+• اگر آن متن در چند مقاله آمده باشد، نام مقاله را بعد از #اصلاح بنویسید، مثلاً:
+#اصلاح repetition
+(نام مقاله‌ها را با #فهرست ببینید)
+
+۳. تا ۱۰ دقیقه بعد لینک درخواست را جواب می‌دهم؛ بعد از تأیید مدیر روی سایت می‌رود."""
+
+WELCOME = """{name} عزیز، به گروه کتابخانهٔ «اندیشه پنهان» خوش آمدید 🌱
+
+اینجا می‌توانید مقالهٔ تازه بفرستید، غلط‌های سایت را اصلاح کنید یا پیشنهاد بدهید؛ بدون نیاز به دانش فنی.
+برای شروع بنویسید: #راهنما"""
+
+COMMANDS = [  # shown in Telegram's "/" menu
+    ("help", "راهنمای ربات"),
+    ("article", "افزودن مقاله (در پاسخ به پست مقاله)"),
+    ("fix", "اصلاح یک غلط (غلط: … / درست: …)"),
+    ("suggest", "ثبت نظر یا پیشنهاد"),
+    ("list", "فهرست مقاله‌ها"),
+    ("status", "درخواست‌های منتظر تأیید"),
+]
+
+# Persian hashtag keywords -> commands
+KEYWORDS = {
+    "راهنما": "help", "کمک": "help",
+    "راهنما_مقاله": "guide_article", "راهنمای_مقاله": "guide_article",
+    "راهنما_اصلاح": "guide_fix", "راهنمای_اصلاح": "guide_fix",
+    "مقاله": "article", "مقاله_جدید": "article", "افزودن_مقاله": "article",
+    "اصلاح": "fix", "ویرایش": "fix",
+    "جایگزینی": "update",
+    "پیشنهاد": "suggest", "نظر": "suggest", "نقد": "suggest",
+    "فهرست": "list", "وضعیت": "status",
+}
 
 
 # --------------------------------------------------------------------- telegram
@@ -241,8 +333,11 @@ def gather(src: dict, workdir: Path) -> dict:
     text = src.get("text") or src.get("caption") or ""
     ents = src.get("entities") or src.get("caption_entities")
     md = entities_to_md(text, ents)
-    md = re.sub(r"^\s*/(article|update)(@\w+)?(\s+\S+)?\s*", "", md)
+    # drop the command itself (and the article name after /update or #جایگزینی)
+    md = re.sub(r"^\s*(?:/update(?:@\w+)?|#جایگزینی)(?:[ \t]+\S+)?[ \t]*\n?", "", md)
+    md = re.sub(r"^\s*(?:/article(?:@\w+)?|#(?:مقاله|مقاله_جدید|افزودن_مقاله))[ \t]*\n?", "", md)
     md, tags = clean_text(md)
+    tags = [t for t in tags if t.replace(" ", "_") not in KEYWORDS]
     got = {"md": md, "tags": tags, "cover": None, "docx": None, "pdf": None}
     if src.get("photo"):
         got["cover"] = download(src["photo"][-1]["file_id"], workdir / "cover.jpg")
@@ -343,20 +438,46 @@ def cmd_article(msg: dict):
     pr_body = (f"مقالهٔ تازه از گروه تلگرام، ارسال‌شده توسط **{sender(msg)}**.\n\n"
                f"پس از merge در این نشانی منتشر می‌شود: {SITE}/articles/{slug}/\n\n"
                "**پیش از merge:**\n" + "\n".join(checks) +
-               "\n\n---\n_ساخته‌شده خودکار توسط پل تلگرام کتابخانه_")
+               f"\n\n<!-- page: {SITE}/articles/{slug}/ -->\n---\n_ساخته‌شده خودکار توسط {BOT}_")
     url = open_pr(branch, f"مقالهٔ تازه: {title}", pr_body,
                   [str(folder.relative_to(ROOT)), "mkdocs.yml"])
-    reply(msg, f"✅ Pull Request مقالهٔ «{title}» ساخته شد:\n{url}")
+    reply(msg, f"✅ مقالهٔ «{title}» ثبت شد و منتظر تأیید مدیر است:\n{url}\n\nبعد از تأیید، خبر انتشار را همین‌جا می‌دهم.")
+
+
+def articles_list() -> list[tuple[str, str]]:
+    out = []
+    for page in sorted(ARTICLES.glob("*/index.md")):
+        m = re.search(r'^title:\s*"?(.*?)"?\s*$', page.read_text(encoding="utf-8"), re.M)
+        out.append((page.parent.name, m.group(1) if m else page.parent.name))
+    return out
+
+
+def find_article(arg: str, msg: dict) -> str | None:
+    """Article slug from a slug, a page address or part of a title."""
+    key = arg.strip().strip("/").split("/")[-1].strip()
+    if not key:
+        reply(msg, "⚠️ نام مقاله را هم بنویسید. نام‌ها را با #فهرست ببینید.")
+        return None
+    if (ARTICLES / key / "index.md").exists():
+        return key
+    hits = [(s_, t) for s_, t in articles_list() if norm(key) in norm(t)]
+    if len(hits) == 1:
+        return hits[0][0]
+    if hits:
+        reply(msg, "⚠️ چند مقاله با این نام هست؛ نام دقیق را بنویسید:\n" +
+              "\n".join(f"• {t}\n   {s_}" for s_, t in hits[:10]))
+    else:
+        reply(msg, f"⚠️ مقاله‌ای با نام «{key}» پیدا نشد. فهرست مقاله‌ها را با #فهرست ببینید.")
+    return None
 
 
 def cmd_update(msg: dict, arg: str):
-    slug = arg.strip().strip("/").split("/")[-1]
-    if not re.fullmatch(r"[\w.-]+", slug or "") or not (ARTICLES / slug / "index.md").exists():
-        reply(msg, f"⚠️ مقاله‌ای با نام «{arg}» پیدا نشد. نام مقاله بخش آخر نشانی صفحه است، مثلاً:\n/update repetition")
+    slug = find_article(arg.split("\n")[0], msg)
+    if not slug:
         return
     src = msg.get("reply_to_message")
     if not src:
-        reply(msg, "⚠️ دستور /update را در پاسخ (Reply) به متن جدید یا فایل Word بفرستید.")
+        reply(msg, "⚠️ #جایگزینی را در پاسخ (Reply) به متن جدید یا فایل Word بفرستید.")
         return
     branch = f"telegram/update-{slug}-{msg['message_id']}"
     fresh_branch(branch)
@@ -380,9 +501,9 @@ def cmd_update(msg: dict, arg: str):
     pr_body = (f"به‌روزرسانی متن مقالهٔ `{slug}` از گروه تلگرام، ارسال‌شده توسط **{sender(msg)}**.\n\n"
                f"صفحهٔ فعلی: {SITE}/articles/{slug}/\n\n"
                "تغییرات را در تب **Files changed** بررسی کنید؛ سرصفحه و عنوان دست‌نخورده مانده‌اند."
-               "\n\n---\n_ساخته‌شده خودکار توسط پل تلگرام کتابخانه_")
+               f"\n\n<!-- page: {SITE}/articles/{slug}/ -->\n---\n_ساخته‌شده خودکار توسط {BOT}_")
     url = open_pr(branch, f"به‌روزرسانی مقاله: {slug}", pr_body, [str(folder.relative_to(ROOT))])
-    reply(msg, f"✅ Pull Request به‌روزرسانی «{slug}» ساخته شد:\n{url}")
+    reply(msg, f"✅ متن جدید «{slug}» ثبت شد و منتظر تأیید مدیر است:\n{url}")
 
 
 def cmd_suggest(msg: dict, arg: str):
@@ -393,54 +514,190 @@ def cmd_suggest(msg: dict, arg: str):
                                 src.get("entities") or src.get("caption_entities"))
         text = (text + "\n\n" if text else "") + "> " + quoted.replace("\n", "\n> ")
     if not text:
-        reply(msg, "⚠️ متن پیشنهاد را بعد از دستور بنویسید، مثلاً:\n/suggest در مقالهٔ تکرار، بخش نیچه منبع ندارد.")
+        reply(msg, "⚠️ متن پیشنهاد را بعد از #پیشنهاد بنویسید، مثلاً:\n#پیشنهاد در مقالهٔ تکرار، بخش نیچه منبع ندارد.")
         return
     first = re.sub(r"\s+", " ", arg.strip() or "پیشنهاد از گروه تلگرام")[:70]
     body = f"{text}\n\n---\nارسال از گروه تلگرام توسط **{sender(msg)}**"
     url = sh("gh", "issue", "create", "--title", f"[تلگرام] {first}", "--body", body) or "(dry run)"
-    reply(msg, f"✅ ثبت شد:\n{url}")
+    reply(msg, f"✅ پیشنهاد شما ثبت شد؛ ممنون 🙏\n{url}")
+
+
+def norm(t: str) -> str:
+    """Compare Persian text loosely: Arabic/Persian letters, half-spaces, spacing."""
+    t = t.replace("ي", "ی").replace("ك", "ک").replace("ة", "ه").replace("\u200c", "")
+    return re.sub(r"\s+", "", t)
+
+
+def loose_pattern(text: str) -> re.Pattern:
+    parts = []
+    for ch in text.strip():
+        if ch.isspace():
+            parts.append(r"[\s\u200c]+")
+        elif ch == "\u200c":
+            parts.append(r"[\s\u200c]?")
+        elif ch in "یي":
+            parts.append("[یي]")
+        elif ch in "کك":
+            parts.append("[کك]")
+        else:
+            parts.append(re.escape(ch) + "\u200c?")
+    return re.compile("".join(parts))
+
+
+def parse_fix(text: str) -> tuple[str, str] | None:
+    m = re.search(r"(?:غلط|اشتباه|فعلی)\s*[:：]\s*(.+?)\n\s*(?:درست|صحیح|جدید)\s*[:：]\s*(.+)", text, re.S)
+    return (m.group(1).strip(), m.group(2).strip()) if m else None
+
+
+def cmd_fix(msg: dict, arg: str):
+    first, _, rest = arg.partition("\n")
+    pair = parse_fix(arg)
+    if not pair:
+        reply(msg, "⚠️ متن اصلاح را به این شکل بنویسید:\n\n#اصلاح\nغلط: متن فعلی\nدرست: متن درست\n\n" +
+              "راهنمای کامل: #راهنما_اصلاح")
+        return
+    old, new = pair
+    if len(norm(old)) < 4:
+        reply(msg, "⚠️ متن «غلط» خیلی کوتاه است. چند کلمه از قبل و بعد آن را هم بیاورید.")
+        return
+    name = "" if re.match(r"\s*(غلط|اشتباه|فعلی)\s*[:：]", first) else first.strip()
+    if name:
+        slug = find_article(name, msg)
+        if not slug:
+            return
+        pages = [ARTICLES / slug / "index.md"]
+    else:
+        pages = [p for p in (ROOT / "docs").rglob("*.md") if p.name != "Horizons-of-Safety.md"]
+    pat = loose_pattern(old)
+    hits = [(p, len(pat.findall(p.read_text(encoding="utf-8")))) for p in pages]
+    hits = [(p, n) for p, n in hits if n]
+    if not hits:
+        reply(msg, "⚠️ این متن را در سایت پیدا نکردم. لطفاً آن را دقیقاً از صفحهٔ سایت کپی کنید "
+                   "(فقط از یک بند، بدون عنوان).")
+        return
+    if len(hits) > 1 or hits[0][1] > 1:
+        where = "\n".join(f"• {p.relative_to(ROOT / 'docs')} ({n} بار)" for p, n in hits[:8])
+        reply(msg, "⚠️ این متن در بیش از یک جا آمده:\n" + where +
+              "\n\nچند کلمه از قبل و بعد آن را هم بیاورید، یا نام مقاله را بعد از #اصلاح بنویسید.")
+        return
+    page = hits[0][0]
+    rel = page.relative_to(ROOT)
+    branch = f"telegram/fix-{msg['chat']['id']}-{msg['message_id']}".replace("-100", "g")
+    fresh_branch(branch)
+    changed = [str(rel)]
+    page.write_text(pat.sub(lambda _: new, page.read_text(encoding="utf-8"), count=1), encoding="utf-8")
+    book = ROOT / "docs/books/horizons-of-safety/Horizons-of-Safety.md"
+    if "books/horizons-of-safety/chapters" in str(rel) and book.exists():
+        text = book.read_text(encoding="utf-8")
+        if len(pat.findall(text)) == 1:  # keep the one-file manuscript in step
+            book.write_text(pat.sub(lambda _: new, text, count=1), encoding="utf-8")
+            changed.append(str(book.relative_to(ROOT)))
+    url_path = str(rel.relative_to("docs").with_suffix("")).removesuffix("/index").removesuffix("index")
+    page_url = f"{SITE}/{url_path}/".replace("//", "/").replace(":/", "://")
+    body = (f"اصلاح متن از گروه تلگرام، ارسال‌شده توسط **{sender(msg)}**.\n\n"
+            f"صفحه: {page_url}\n\n**متن فعلی:**\n> {old}\n\n**متن پیشنهادی:**\n> {new}\n\n"
+            f"<!-- page: {page_url} -->\n---\n_ساخته‌شده خودکار توسط {BOT}_")
+    url = open_pr(branch, f"اصلاح متن: {page.parent.name if page.name == 'index.md' else page.stem}", body, changed)
+    reply(msg, f"✅ درخواست اصلاح ثبت شد و منتظر تأیید مدیر است:\n{url}")
+
+
+def cmd_list(msg: dict):
+    items = articles_list()
+    lines = [f"• {t}\n   نام کوتاه: {s_}" for s_, t in items]
+    reply(msg, f"📋 مقاله‌های کتابخانه ({len(items)}):\n\n" + "\n".join(lines) +
+          f"\n\n📘 کتاب: افق‌های ایمنی\n🌐 {SITE}/articles/")
+
+
+def cmd_status(msg: dict):
+    raw = sh("gh", "pr", "list", "--state", "open", "--json", "title,url,headRefName", check=False)
+    prs = [p for p in json.loads(raw or "[]") if p["headRefName"].startswith("telegram/")]
+    if not prs:
+        reply(msg, "✅ هیچ درخواستی منتظر تأیید نیست.")
+        return
+    reply(msg, "⏳ منتظر تأیید مدیر:\n\n" + "\n\n".join(f"• {p['title']}\n{p['url']}" for p in prs))
+
+
+def greet_new_members(msg: dict):
+    for u in msg.get("new_chat_members", []):
+        if u.get("is_bot"):
+            continue
+        reply(msg, WELCOME.format(name=u.get("first_name") or "دوست"))
+
+
+def announce_merged():
+    """Run on a merged pull request: tell the group the change is going live."""
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    pr = event["pull_request"]
+    page = re.search(r"<!-- page: (\S+) -->", pr.get("body") or "")
+    text = (f"🎉 تأیید و منتشر شد: {pr['title']}\n"
+            f"تا چند دقیقهٔ دیگر روی سایت دیده می‌شود:\n{page.group(1) if page else SITE}")
+    if CHAT_ID:
+        try:
+            tg("sendMessage", chat_id=CHAT_ID, text=text, disable_web_page_preview="true")
+        except TelegramError as e:
+            print(f"could not announce: {e}", file=sys.stderr)
 
 
 # ------------------------------------------------------------------ main loop
+def parse_command(text: str) -> tuple[str, str] | None:
+    t = text.strip()
+    m = re.match(r"^/(\w+)(?:@\w+)?[ \t]*(.*)", t, re.S)
+    if m:
+        return m.group(1).lower(), m.group(2)
+    m = re.match(r"^#([\w\u200c]+)[ \t]*(.*)", t, re.S)
+    if m and m.group(1) in KEYWORDS:
+        return KEYWORDS[m.group(1)], m.group(2)
+    if re.fullmatch(r"(سلام|درود|سلام علیکم|سلام ربات)[\s!.؟?]*", t):
+        return "hello", ""
+    return None
+
+
 def handle(msg: dict):
-    text = msg.get("text") or msg.get("caption") or ""
-    m = re.match(r"^/(\w+)(?:@\w+)?\s*(.*)", text, re.S)
-    if not m:
+    if msg.get("new_chat_members"):
+        if str(msg["chat"]["id"]) == CHAT_ID:
+            greet_new_members(msg)
         return
-    cmd, arg = m.group(1).lower(), m.group(2)
+    parsed = parse_command(msg.get("text") or msg.get("caption") or "")
+    if not parsed:
+        return
+    cmd, arg = parsed
     if cmd == "id":
         reply(msg, f"شناسهٔ این گفت‌وگو: {msg['chat']['id']}\nشناسهٔ شما: {(msg.get('from') or {}).get('id')}")
         return
-    if cmd in ("help", "start"):
-        reply(msg, HELP)
+    simple = {"hello": GREETING, "start": GREETING, "help": HELP.format(site=SITE),
+              "guide_article": GUIDE_ARTICLE, "guide_fix": GUIDE_FIX}
+    if cmd in simple:
+        reply(msg, simple[cmd])
         return
-    if cmd not in ("article", "update", "suggest"):
+    actions = {"article": lambda: cmd_article(msg), "update": lambda: cmd_update(msg, arg),
+               "fix": lambda: cmd_fix(msg, arg), "suggest": lambda: cmd_suggest(msg, arg),
+               "list": lambda: cmd_list(msg), "status": lambda: cmd_status(msg)}
+    if cmd not in actions:
         return
     if str(msg["chat"]["id"]) != CHAT_ID:
         print(f"ignored: chat {msg['chat']['id']} is not TELEGRAM_CHAT_ID", file=sys.stderr)
-        reply(msg, "⛔ این بات فقط در گروه کتابخانه کار می‌کند.")
+        reply(msg, "⛔ این ربات فقط در گروه کتابخانه کار می‌کند.")
         return
     if ALLOWED and str((msg.get("from") or {}).get("id")) not in ALLOWED:
         reply(msg, "⛔ شما اجازهٔ این کار را ندارید. از مدیر گروه بخواهید شناسهٔ شما را اضافه کند.")
         return
     try:
-        if cmd == "article":
-            cmd_article(msg)
-        elif cmd == "update":
-            cmd_update(msg, arg)
-        else:
-            cmd_suggest(msg, arg)
+        actions[cmd]()
     except Exception as e:  # report and continue with the next message
         print(f"error on message {msg.get('message_id')}: {e!r}", file=sys.stderr)
-        reply(msg, f"❌ خطا در پردازش این پیام: {e}")
+        reply(msg, "❌ متأسفانه در ثبت این پیام خطایی پیش آمد. مدیر سایت در جریان قرار گرفت؛ "
+                   "اگر عجله دارید، کمی بعد دوباره امتحان کنید.")
     finally:
         sh("git", "checkout", "-q", "-f", "main", check=False)
-        sh("git", "clean", "-fdq", "docs/articles", check=False)
+        sh("git", "clean", "-fdq", "docs", check=False)
 
 
 def main():
     if not TOKEN and not DRY:
         sys.exit("TELEGRAM_BOT_TOKEN is not set")
+    if "--announce-merged" in sys.argv:
+        announce_merged()
+        return
     if DRY:
         updates = json.loads(Path(os.environ["UPDATES_FILE"]).read_text(encoding="utf-8"))
     else:
@@ -448,6 +705,11 @@ def main():
         sh("git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
         sh("git", "fetch", "-q", "origin", "main")
         updates = tg("getUpdates", timeout=0, allowed_updates=json.dumps(["message"]))["result"]
+        try:
+            tg("setMyCommands", commands=json.dumps(
+                [{"command": c, "description": d} for c, d in COMMANDS], ensure_ascii=False))
+        except TelegramError as e:
+            print(f"could not set the command menu: {e}", file=sys.stderr)
     last = None
     for upd in updates:
         last = upd["update_id"]
