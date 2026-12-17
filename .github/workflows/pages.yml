@@ -1,8 +1,9 @@
-name: Publish book
+name: Publish library site
 
 on:
   push:
     branches: [main]
+  pull_request:          # build-check every contribution before it is merged
   workflow_dispatch:
 
 permissions:
@@ -11,8 +12,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -22,17 +23,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install mkdocs-material
-      - run: |
-          mkdir -p docs/chapters
-          cp -r chapters/* docs/chapters/
-          cp README.md docs/index.md
-      - run: mkdocs build
-      - uses: actions/upload-pages-artifact@v3
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install -r requirements.txt
+      - run: mkdocs build --strict
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: site
 
   deploy:
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     environment:

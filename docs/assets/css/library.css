@@ -1,0 +1,92 @@
+/* Vazirmatn, self-hosted (SIL OFL, see ../fonts/OFL.txt) */
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("../fonts/Vazirmatn-Variable.woff2") format("woff2-variations"),
+       url("../fonts/Vazirmatn-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --md-text-font: "Vazirmatn";
+  --md-code-font: "Vazirmatn";
+}
+body, input, .md-typeset { font-family: "Vazirmatn", Tahoma, sans-serif; }
+code, pre, kbd { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+
+.md-typeset { line-height: 1.95; text-align: justify; font-size: .85rem; }
+.md-typeset h1 { font-weight: 800; line-height: 1.5; }
+.md-typeset h2, .md-typeset h3 { font-weight: 700; line-height: 1.6; }
+
+/* equations stay left-to-right inside right-to-left prose */
+.md-typeset mjx-container, .md-typeset .arithmatex { direction: ltr; }
+.md-typeset .arithmatex { overflow-x: auto; overflow-y: hidden; }
+.md-typeset table { direction: rtl; }
+
+/* English text blocks */
+.md-typeset [lang="en"], .md-typeset .ltr { direction: ltr; text-align: left; }
+
+/* ---------- article cards ---------- */
+.lib-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+.md-typeset a.lib-card {
+  display: flex; flex-direction: column;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: .6rem; overflow: hidden;
+  color: var(--md-default-fg-color);
+  background: var(--md-default-bg-color);
+  transition: transform .15s ease, box-shadow .15s ease, border-color .15s;
+}
+.md-typeset a.lib-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--md-accent-fg-color);
+  box-shadow: 0 .4rem 1.2rem rgba(0,0,0,.12);
+}
+.lib-card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; margin: 0; }
+.lib-card-body { display: flex; flex-direction: column; gap: .35rem; padding: .8rem .9rem 1rem; }
+.lib-card-title { font-weight: 700; font-size: .95rem; line-height: 1.6; text-align: right; }
+.lib-card-desc { font-size: .75rem; color: var(--md-default-fg-color--light); line-height: 1.8; text-align: right; }
+.lib-card-meta { font-size: .68rem; color: var(--md-default-fg-color--lighter); margin-top: auto; }
+.lib-lang {
+  font-size: .6rem; font-weight: 700; padding: 0 .35rem; border-radius: .3rem;
+  background: var(--md-accent-fg-color); color: #000; vertical-align: middle;
+}
+
+/* ---------- home hero ---------- */
+.lib-hero { text-align: center; padding: 1rem 0 .5rem; }
+.lib-hero h1 { margin-bottom: .3rem; }
+.lib-hero p { text-align: center; color: var(--md-default-fg-color--light); }
+
+.md-typeset .lib-book {
+  display: grid; grid-template-columns: auto 1fr; gap: 1.2rem; align-items: center;
+  border: 1px solid var(--md-default-fg-color--lightest); border-radius: .6rem; padding: 1rem;
+}
+.lib-book .lib-book-icon { font-size: 3rem; }
+@media (max-width: 40em) { .md-typeset .lib-book { grid-template-columns: 1fr; text-align: center; } }
+
+/* ---------- article page ---------- */
+.lib-byline { color: var(--md-default-fg-color--light); font-size: .75rem; margin-top: -.8rem; }
+.lib-downloads { margin: .6rem 0; }
+.lib-downloads .md-button { font-size: .7rem; padding: .35em 1em; margin: .2rem 0 .2rem .4rem; }
+.md-typeset img.lib-cover { display: block; width: 100%; max-height: 26rem; object-fit: cover; border-radius: .6rem; margin: 1rem 0 1.5rem; }
+.md-typeset .lib-gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .6rem; }
+.md-typeset .lib-gallery img { width: 100%; border-radius: .4rem; }
+.md-typeset .poem { text-align: center; line-height: 2.4; }
+.md-typeset .poem p, .md-typeset .verse { white-space: pre-line; }
+
+/* ---------- feedback box ---------- */
+.lib-feedback {
+  margin-top: 3rem; padding: 1rem 1.2rem;
+  border-top: 3px solid var(--md-primary-fg-color);
+  background: var(--md-code-bg-color); border-radius: .4rem;
+}
+.md-typeset .lib-feedback h2 { margin-top: 0; font-size: 1rem; }
+.lib-feedback-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.md-typeset .lib-feedback-actions .md-button { font-size: .72rem; padding: .4em 1em; margin: 0; }
+.lib-feedback-note { font-size: .7rem; }
+.lib-feedback .giscus { margin-top: 1.2rem; }

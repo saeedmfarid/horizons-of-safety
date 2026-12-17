@@ -1,3 +1,8 @@
+---
+title: افق‌های ایمنی
+description: Horizons of Safety — مبانی نظری، تحلیلی و چندمقیاسی ایمنی
+---
+
 <div dir="rtl" markdown="1">
 
 # افق‌های ایمنی
@@ -5,6 +10,8 @@
 **Horizons of Safety**
 
 *Theoretical, Analytical, and Multiscale Foundations*
+
+اثر: «اندیشه پنهان» (Hidden Thought) · [t.me/hidden_thought](https://t.me/hidden_thought)
 
 ## فهرست فصل‌ها / Chapters
 
@@ -34,5 +41,7 @@
   *Chapter 9 — Risk Assessment, Reliability, and Safety Decision-Making*
 - [فصل ۱۰ — عوامل انسانی، روان‌شناسی ایمنی و مهندسی ارگونومی](chapters/ch10.md)  
   *Chapter 10 — Human Factors, Safety Psychology, and Ergonomics Engineering*
+- [سخن پایانی](chapters/front-14.md)  
+  *Epilogue*
 
 </div>
