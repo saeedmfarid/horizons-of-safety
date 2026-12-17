@@ -291,6 +291,8 @@ def reply_one(msg: dict, text: str):
             tg("sendMessage", chat_id=chat, text=text, disable_web_page_preview="true",
                reply_parameters=json.dumps({"message_id": msg["message_id"],
                                             "allow_sending_without_reply": True}))
+            # keep the answer in the run's log, so it can be checked later
+            print(f"  -> reply to {msg['message_id']}:\n     " + text.replace("\n", "\n     "), flush=True)
             return
         except TelegramError as e:
             new_id = (e.body.get("parameters") or {}).get("migrate_to_chat_id")
@@ -300,7 +302,7 @@ def reply_one(msg: dict, text: str):
                 chat = new_id
                 text += f"\n\n(شناسهٔ جدید این گروه: {new_id})"
                 continue
-            print(f"could not answer in chat {chat}: {e}", file=sys.stderr)
+            print(f"could not answer in chat {chat}: {e}\n     unsent: " + text[:300].replace("\n", " | "), file=sys.stderr)
             return
 
 
