@@ -4,6 +4,7 @@ description: پارادوکس جبر و اختیار از سه منظر علمی
 author: اندیشه پنهان
 date: 2025-05-29
 tags: [فلسفه, عرفان, جبر و اختیار]
+level: عمومی
 cover: cover.jpg
 source: https://t.me/hidden_thought/732
 ---

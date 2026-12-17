@@ -4,6 +4,7 @@ description: تحلیلی تطبیقی از سه منظر هستی‌شناسا�
 author: اندیشه پنهان
 date: 2025-06-17
 tags: [عرفان, فلسفه, علم, خداشناسی]
+level: متوسط
 cover: cover.jpg
 source: https://t.me/hidden_thought/809
 ---

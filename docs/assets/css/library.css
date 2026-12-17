@@ -90,3 +90,12 @@ code, pre, kbd { font-family: ui-monospace, "Cascadia Code", Consolas, monospace
 .md-typeset .lib-feedback-actions .md-button { font-size: .72rem; padding: .4em 1em; margin: 0; }
 .lib-feedback-note { font-size: .7rem; }
 .lib-feedback .giscus { margin-top: 1.2rem; }
+
+/* level and reading time: on the cards and under each article in the side menu */
+.lib-card-level { font-size: .7rem; color: var(--md-default-fg-color--light); }
+.md-nav__link small {
+  display: block; font-size: .62rem; line-height: 1.5; margin-top: .1rem;
+  color: var(--md-default-fg-color--light);
+}
+.md-nav__link small + br, .md-nav__link .md-ellipsis > br { display: none; }
+.md-nav__item--section > .md-nav__link, .md-nav__item--nested > .md-nav__link { font-weight: 700; }

@@ -3,6 +3,7 @@ title: "بررسی تطبیقی مبانی ریاضی ارتعاش آزاد سا
 description: مرزبندی مفهومی میان دینامیک سازه، انرژی نقطهٔ صفر و مادهٔ تاریک؛ با معادلات، مثال عددی و منابع APA (فارسی و انگلیسی).
 date: 2026-12-07
 tags: [فیزیک, مهندسی سازه, نظریهٔ میدان کوانتومی, کیهان‌شناسی]
+level: تخصصی
 cover: cover.jpg
 downloads:
   - {file: structural-vibration-quantum-vacuum.docx, label: "دانلود نسخهٔ Word"}
