@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -69,13 +70,40 @@ def tg(method: str, **params):
         print(f"[dry] telegram {method} {json.dumps(params, ensure_ascii=False)[:300]}")
         return {"ok": True, "result": []}
     data = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}).encode()
-    with urllib.request.urlopen(f"{API}/{method}", data=data, timeout=60) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(f"{API}/{method}", data=data, timeout=60) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        # Telegram explains every refusal in the body; surface it instead of a bare 400
+        body = json.loads(e.read().decode() or "{}")
+        raise TelegramError(method, body) from None
+
+
+class TelegramError(Exception):
+    def __init__(self, method, body):
+        self.body = body
+        super().__init__(f"{method}: {body.get('description', body)}")
 
 
 def reply(msg: dict, text: str):
-    tg("sendMessage", chat_id=msg["chat"]["id"], text=text,
-       reply_to_message_id=msg["message_id"], disable_web_page_preview="true")
+    """Answer in the chat. Never fatal: a failed answer must not stop the run."""
+    chat = msg["chat"]["id"]
+    for _ in range(2):
+        try:
+            tg("sendMessage", chat_id=chat, text=text, disable_web_page_preview="true",
+               reply_parameters=json.dumps({"message_id": msg["message_id"],
+                                            "allow_sending_without_reply": True}))
+            return
+        except TelegramError as e:
+            new_id = (e.body.get("parameters") or {}).get("migrate_to_chat_id")
+            if new_id and new_id != chat:
+                # the group became a supergroup and has a new id
+                print(f"chat {chat} migrated to {new_id}", file=sys.stderr)
+                chat = new_id
+                text += f"\n\n(شناسهٔ جدید این گروه: {new_id})"
+                continue
+            print(f"could not answer in chat {chat}: {e}", file=sys.stderr)
+            return
 
 
 def download(file_id: str, dest: Path) -> Path:
@@ -389,6 +417,7 @@ def handle(msg: dict):
     if cmd not in ("article", "update", "suggest"):
         return
     if str(msg["chat"]["id"]) != CHAT_ID:
+        print(f"ignored: chat {msg['chat']['id']} is not TELEGRAM_CHAT_ID", file=sys.stderr)
         reply(msg, "⛔ این بات فقط در گروه کتابخانه کار می‌کند.")
         return
     if ALLOWED and str((msg.get("from") or {}).get("id")) not in ALLOWED:
@@ -422,8 +451,16 @@ def main():
     last = None
     for upd in updates:
         last = upd["update_id"]
-        if "message" in upd:
-            handle(upd["message"])
+        msg = upd.get("message")
+        if msg:
+            print(f"update {upd['update_id']}: chat {msg['chat']['id']} ({msg['chat'].get('type')}), "
+                  f"text {(msg.get('text') or msg.get('caption') or '')[:30]!r}")
+            if msg.get("migrate_to_chat_id"):
+                print(f"group migrated to supergroup: new chat id {msg['migrate_to_chat_id']}")
+            try:
+                handle(msg)
+            except Exception as e:  # one bad message must not block the queue
+                print(f"error on update {upd['update_id']}: {e!r}", file=sys.stderr)
     if last is not None and not DRY:
         tg("getUpdates", offset=last + 1, timeout=0, limit=1)  # mark as read
     print(f"processed {len(updates)} update(s)")
