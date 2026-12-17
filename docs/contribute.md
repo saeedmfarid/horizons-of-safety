@@ -16,6 +16,9 @@ title: نظر و مشارکت
 | مقالهٔ تازه یا موضوعی برای نوشتن پیشنهاد کنید | [پیشنهاد مقاله](https://github.com/saeedmfarid/horizons-of-safety/issues/new?template=article-proposal.yml) | بله |
 | نظرهای دیگران را بخوانید | [فهرست نظرها و گزارش‌ها](https://github.com/saeedmfarid/horizons-of-safety/issues?q=is%3Aissue) | خیر |
 
+!!! info "از گروه تلگرام"
+    اعضای گروه تلگرام کتابخانه با دستورهای `/article`، `/update` و `/suggest` می‌توانند مقاله، اصلاح یا پیشنهاد بفرستند؛ بات آن را به Pull Request یا Issue تبدیل می‌کند. [راهنمای کامل](https://github.com/saeedmfarid/horizons-of-safety/blob/main/CONTRIBUTING.md#از-گروه-تلگرام)
+
 !!! tip "حساب گیت‌هاب ندارید؟"
     ساختن حساب در [github.com/signup](https://github.com/signup) رایگان است و فقط یک ایمیل لازم دارد.
     بدون حساب هم می‌توانید نظرتان را در [کانال تلگرام اندیشه پنهان](https://t.me/hidden_thought) بفرستید.
