@@ -104,18 +104,28 @@ nav:
       - "🌌 فیزیک: از نظم تا ارتعاش خلأ":
           - articles/groups/physics/index.md
           - "چگونه نظم به بی‌نظمی می‌انجامد": articles/order-to-disorder/index.md
+          - "سکوتِ موج، فریادِ ماده": articles/wave-collapse-matter/index.md
           - "ارتعاش آزاد سازه و نوسانات خلأ": articles/structural-vibration-quantum-vacuum/index.md
       - "⏳ زمان، تقدیر و اختیار":
           - articles/groups/time-and-fate/index.md
           - "زمان، سایه‌ای که ذهن را می‌فریبد": articles/time-illusion/index.md
           - "پندار جاودانه": articles/eternal-illusion/index.md
           - "سرابِ اختیار در کشاکشِ تقدیر": articles/mirage-of-free-will/index.md
-      - "🪞 آینه‌های هستی: آگاهی، حقیقت و خدا":
+      - "🪞 آینه‌های هستی: آگاهی و خدا":
           - articles/groups/mirrors-of-being/index.md
           - "هستی، آینه‌ای است؛ اما انعکاس آن چیست؟": articles/existence-mirror/index.md
-          - "حقیقت و واقعیت: از نیچه تا پساانسان‌گرایی": articles/truth-and-reality/index.md
           - "وقتی کدها آینه می‌سازند": articles/when-codes-make-mirrors/index.md
           - "خداوند در آینهٔ عرفان، فلسفه و علم": articles/god-in-three-mirrors/index.md
+      - "🧬 زمین، انسان و رمزهای هستی":
+          - articles/groups/codes-of-being/index.md
+          - "زمین، یک هستی چندبُعدی": articles/multidimensional-earth/index.md
+          - "زمینِ چندبُعدی و تنوع انسان": articles/earth-human-diversity/index.md
+          - "انسان و جهان: محصول رمزنگاری طبیعی": articles/natural-encryption/index.md
+          - "در مدار مارپیچ هستی": articles/spiral-of-being/index.md
+      - "📜 فلسفه و معرفت":
+          - articles/groups/philosophy/index.md
+          - "حقیقت و واقعیت: از نیچه تا پساانسان‌گرایی": articles/truth-and-reality/index.md
+          - "در آغوش مادرِ معرفت: فلسفه و علوم": articles/philosophy-mother-of-sciences/index.md
       - "🌿 طبیعت، تکرار و تکامل":
           - articles/groups/nature/index.md
           - "تکرار: جوهرهٔ هستی و تکامل انسان": articles/repetition/index.md
