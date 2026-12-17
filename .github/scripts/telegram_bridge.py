@@ -39,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -54,6 +55,8 @@ TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 ALLOWED = {u.strip() for u in os.environ.get("TELEGRAM_ALLOWED_USERS", "").split(",") if u.strip()}
 DRY = os.environ.get("DRY_RUN") == "1"
+LISTEN = int(os.environ.get("TELEGRAM_LISTEN_MINUTES") or 10) * 60  # stay after the last message
+MAX_RUN = 25 * 60  # never keep one run longer than this
 API = f"https://api.telegram.org/bot{TOKEN}"
 
 BOT = "ربات کتابخانهٔ اندیشه پنهان"
@@ -162,13 +165,24 @@ def tg(method: str, **params):
         print(f"[dry] telegram {method} {json.dumps(params, ensure_ascii=False)[:300]}")
         return {"ok": True, "result": []}
     data = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}).encode()
-    try:
-        with urllib.request.urlopen(f"{API}/{method}", data=data, timeout=60) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:
-        # Telegram explains every refusal in the body; surface it instead of a bare 400
-        body = json.loads(e.read().decode() or "{}")
-        raise TelegramError(method, body) from None
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(f"{API}/{method}", data=data, timeout=90) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            # Telegram explains every refusal in the body; surface it instead of a bare 400
+            body = json.loads(e.read().decode() or "{}")
+            wait = (body.get("parameters") or {}).get("retry_after")
+            if e.code == 429 and wait and attempt < 3:  # flood control: wait as told
+                time.sleep(min(int(wait), 30))
+                continue
+            raise TelegramError(method, body) from None
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as e:
+            # the network between GitHub and Telegram drops now and then: try again
+            if attempt == 3:
+                raise
+            print(f"{method}: {e!r}, retrying", file=sys.stderr)
+            time.sleep(3 * (attempt + 1))
 
 
 class TelegramError(Exception):
@@ -698,34 +712,57 @@ def main():
     if "--announce-merged" in sys.argv:
         announce_merged()
         return
-    if DRY:
-        updates = json.loads(Path(os.environ["UPDATES_FILE"]).read_text(encoding="utf-8"))
-    else:
+    if not DRY:
         sh("git", "config", "user.name", "telegram-bridge[bot]")
         sh("git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
         sh("git", "fetch", "-q", "origin", "main")
-        updates = tg("getUpdates", timeout=0, allowed_updates=json.dumps(["message"]))["result"]
         try:
             tg("setMyCommands", commands=json.dumps(
                 [{"command": c, "description": d} for c, d in COMMANDS], ensure_ascii=False))
-        except TelegramError as e:
+        except (TelegramError, OSError) as e:
             print(f"could not set the command menu: {e}", file=sys.stderr)
-    last = None
-    for upd in updates:
-        last = upd["update_id"]
-        msg = upd.get("message")
-        if msg:
+    # Answer what came in since the last run. If someone is talking to the bot,
+    # stay and keep listening (long polling) so the conversation flows without
+    # waiting for the next scheduled run; leave after LISTEN quiet seconds.
+    start, active, offset, total = time.monotonic(), None, None, 0
+    while True:
+        if DRY:
+            updates = json.loads(Path(os.environ["UPDATES_FILE"]).read_text(encoding="utf-8"))
+        else:
+            wait = 0 if active is None else max(1, int(min(50, LISTEN - (time.monotonic() - active))))
+            try:
+                updates = tg("getUpdates", offset=offset, timeout=wait,
+                             allowed_updates=json.dumps(["message"]))["result"]
+            except (TelegramError, OSError) as e:
+                print(f"getUpdates failed: {e!r}", file=sys.stderr)
+                break
+        for upd in updates:
+            offset = upd["update_id"] + 1
+            msg = upd.get("message")
+            if not msg:
+                continue
             print(f"update {upd['update_id']}: chat {msg['chat']['id']} ({msg['chat'].get('type')}), "
-                  f"text {(msg.get('text') or msg.get('caption') or '')[:30]!r}")
+                  f"text {(msg.get('text') or msg.get('caption') or '')[:30]!r}", flush=True)
             if msg.get("migrate_to_chat_id"):
                 print(f"group migrated to supergroup: new chat id {msg['migrate_to_chat_id']}")
             try:
                 handle(msg)
             except Exception as e:  # one bad message must not block the queue
                 print(f"error on update {upd['update_id']}: {e!r}", file=sys.stderr)
-    if last is not None and not DRY:
-        tg("getUpdates", offset=last + 1, timeout=0, limit=1)  # mark as read
-    print(f"processed {len(updates)} update(s)")
+        total += len(updates)
+        if updates:
+            active = time.monotonic()
+        if DRY or active is None:
+            break
+        now = time.monotonic()
+        if now - active >= LISTEN or now - start >= MAX_RUN:
+            break
+    if offset is not None and not DRY:
+        try:
+            tg("getUpdates", offset=offset, timeout=0, limit=1)  # mark as read
+        except (TelegramError, OSError) as e:
+            print(f"could not mark updates as read: {e!r}", file=sys.stderr)
+    print(f"processed {total} update(s)")
 
 
 if __name__ == "__main__":
