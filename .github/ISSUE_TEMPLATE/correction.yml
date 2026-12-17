@@ -1,0 +1,36 @@
+name: ✍️ گزارش غلط یا اشکال
+description: غلط املایی، اشکال علمی، فرمول نادرست، لینک خراب یا مشکل نمایش را گزارش کنید.
+title: "[اصلاح] "
+labels: ["اصلاح"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: نشانی صفحه
+      placeholder: https://saeedmfarid.github.io/horizons-of-safety/articles/...
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: نوع اشکال
+      options:
+        - غلط املایی یا نگارشی
+        - اشکال علمی یا محتوایی
+        - فرمول یا معادله
+        - لینک خراب
+        - مشکل نمایش سایت (موبایل، فونت، …)
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: متن فعلی
+      description: بخشی که اشکال دارد را عیناً کپی کنید.
+    validations:
+      required: true
+  - type: textarea
+    id: suggested
+    attributes:
+      label: متن پیشنهادی
+      description: درست آن چیست؟ اگر دلیل یا منبعی دارید بنویسید.

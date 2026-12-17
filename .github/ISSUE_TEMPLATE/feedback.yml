@@ -1,0 +1,40 @@
+name: 💬 نظر، نقد یا پیشنهاد
+description: دربارهٔ یک مقاله یا فصل نظر، نقد یا پیشنهاد بدهید.
+title: "[نظر] "
+labels: ["نظر"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        از اینکه وقت گذاشتید ممنونیم. نظر شما برای همه نمایش داده می‌شود و دیگران هم می‌توانند پاسخ دهند.
+  - type: input
+    id: page
+    attributes:
+      label: نشانی صفحه
+      description: اگر از دکمهٔ پایین صفحه آمده‌اید، خودکار پر شده است.
+      placeholder: https://saeedmfarid.github.io/horizons-of-safety/articles/...
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: نوع نظر
+      options:
+        - نظر کلی
+        - نقد محتوا
+        - پیشنهاد برای بهتر شدن
+        - پرسش
+    validations:
+      required: true
+  - type: textarea
+    id: body
+    attributes:
+      label: متن نظر
+      description: اگر به بخش مشخصی اشاره دارید، جمله یا عنوان آن بخش را نقل کنید.
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: منبع (اختیاری)
+      description: برای ادعاهای علمی یا تاریخی، اگر منبعی دارید اینجا بیاورید.

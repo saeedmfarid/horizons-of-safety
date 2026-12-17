@@ -1,0 +1,51 @@
+{#- Feedback box under every page, plus giscus comments once configured. -#}
+{% if page and page.file and not page.meta.hide_feedback %}
+{% set repo = config.repo_url %}
+{% set page_url = config.site_url ~ page.url %}
+{% set title = page.title | striptags %}
+<section class="lib-feedback" dir="rtl">
+  <h2 id="__feedback">نظر شما دربارهٔ «{{ title }}»</h2>
+  <p>
+    این صفحه از کتابخانهٔ آزاد «اندیشه پنهان» است. نقد، پیشنهاد یا اصلاحی دارید؟
+    با یکی از راه‌های زیر در مخزن گیت‌هاب ثبت کنید؛ همه می‌توانند ببینند و پاسخ دهند.
+  </p>
+  <div class="lib-feedback-actions">
+    <a class="md-button md-button--primary" target="_blank" rel="noopener"
+       href="{{ repo }}/issues/new?template=feedback.yml&title={{ ('[نظر] ' ~ title) | urlencode }}&page={{ page_url | urlencode }}">
+      💬 نظر، نقد یا پیشنهاد
+    </a>
+    <a class="md-button" target="_blank" rel="noopener"
+       href="{{ repo }}/issues/new?template=correction.yml&title={{ ('[اصلاح] ' ~ title) | urlencode }}&page={{ page_url | urlencode }}">
+      ✍️ گزارش غلط یا اشکال
+    </a>
+    {% if page.edit_url %}
+    <a class="md-button" target="_blank" rel="noopener" href="{{ page.edit_url }}">
+      🛠️ ویرایش مستقیم (Pull Request)
+    </a>
+    {% endif %}
+  </div>
+  <p class="lib-feedback-note">
+    <a target="_blank" rel="noopener" href="{{ repo }}/issues?q={{ ('is:issue ' ~ title) | urlencode }}">نظرهای ثبت‌شده برای این صفحه</a>
+  </p>
+
+  {% set g = config.extra.giscus %}
+  {% if g and g.repo_id and g.category_id %}
+  <script src="https://giscus.app/client.js"
+          data-repo="{{ g.repo }}"
+          data-repo-id="{{ g.repo_id }}"
+          data-category="{{ g.category }}"
+          data-category-id="{{ g.category_id }}"
+          data-mapping="pathname"
+          data-strict="1"
+          data-reactions-enabled="1"
+          data-emit-metadata="0"
+          data-input-position="top"
+          data-theme="preferred_color_scheme"
+          data-lang="fa"
+          data-loading="lazy"
+          crossorigin="anonymous"
+          async>
+  </script>
+  {% endif %}
+</section>
+{% endif %}

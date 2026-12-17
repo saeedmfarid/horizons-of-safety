@@ -1,0 +1,22 @@
+name: 📝 پیشنهاد مقاله یا موضوع
+description: مقاله‌ای برای افزودن به کتابخانه یا موضوعی برای نوشتن پیشنهاد کنید.
+title: "[پیشنهاد مقاله] "
+labels: ["پیشنهاد مقاله"]
+body:
+  - type: input
+    id: topic
+    attributes:
+      label: عنوان یا موضوع
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: چرا این موضوع؟
+      description: چه پرسشی را پاسخ می‌دهد یا به کدام مقالهٔ موجود مربوط است؟
+    validations:
+      required: true
+  - type: textarea
+    id: links
+    attributes:
+      label: منابع یا متن پیشنهادی (اختیاری)
