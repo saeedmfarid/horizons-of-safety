@@ -117,6 +117,31 @@ def nav() -> list[tuple[str, str]]:
     return out
 
 
+LEVELS = {"عمومی": "🟢", "متوسط": "🟡", "تخصصی": "🔴"}  # as in hooks/library.py
+
+
+def level(meta: dict, body: str) -> str:
+    """The front matter's level, else the same guess the site makes."""
+    if meta.get("level") in LEVELS:
+        return meta["level"]
+    formulas = body.count("$") // 2
+    return "تخصصی" if formulas > 30 else "متوسط" if formulas or minutes(words(body)) > 5 else "عمومی"
+
+
+def groups() -> dict[str, str]:
+    """Article slug -> the title of its group (its section under «مقاله‌ها» in the nav)."""
+    out, current = {}, ""
+    for line in MKDOCS.read_text(encoding="utf-8").split("\n"):
+        section = re.match(r'^\s*-\s*"?(.+?)"?:\s*$', line)
+        if section:
+            current = section.group(1)
+            continue
+        m = re.search(r"articles/([^/\s]+)/index\.md\s*$", line)
+        if m and current and current != "مقاله‌ها":
+            out[m.group(1)] = current
+    return out
+
+
 def page_url(rel: str) -> str:
     path = re.sub(r"(^|/)index\.md$", r"\1", rel).removesuffix(".md")
     path = path + "/" if path and not path.endswith("/") else path
@@ -125,7 +150,7 @@ def page_url(rel: str) -> str:
 
 def articles() -> list[dict]:
     """Every article, oldest first, so their numbers stay put as new ones come."""
-    out = []
+    out, group = [], groups()
     for page in ARTICLES.glob("*/index.md"):
         meta, body = parse_front(page.read_text(encoding="utf-8"))
         n = words(body)
@@ -142,6 +167,8 @@ def articles() -> list[dict]:
             "downloads": len(downloads) if isinstance(downloads, list) else 1,
             "words": n,
             "minutes": minutes(n),
+            "level": level(meta, body),
+            "group": group.get(page.parent.name, ""),
             "headings": headings(body),
             "body": body,
             "rel": str(page.relative_to(DOCS)),

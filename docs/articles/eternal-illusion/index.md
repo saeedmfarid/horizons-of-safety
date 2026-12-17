@@ -4,6 +4,7 @@ description: آیا انسان گرفتار چرخه‌ای از تکرار زم
 author: اندیشه پنهان
 date: 2025-05-29
 tags: [فلسفه, عرفان, زمان]
+level: عمومی
 cover: cover.jpg
 source: https://t.me/hidden_thought/728
 ---

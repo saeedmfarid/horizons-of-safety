@@ -22,6 +22,7 @@ theme:
   features:
     - navigation.tabs
     - navigation.indexes
+    - navigation.expand        # article groups open in the side menu
     - navigation.instant
     - navigation.tracking
     - navigation.top
@@ -99,18 +100,27 @@ nav:
   - خانه: index.md
   - مقاله‌ها:
       - articles/index.md
-      - "چگونه نظم به بی‌نظمی می‌انجامد": articles/order-to-disorder/index.md
-      - "تکرار: جوهرهٔ هستی و تکامل انسان": articles/repetition/index.md
-      - "زمان، سایه‌ای که ذهن را می‌فریبد": articles/time-illusion/index.md
-      - "پندار جاودانه": articles/eternal-illusion/index.md
-      - "سرابِ اختیار در کشاکشِ تقدیر": articles/mirage-of-free-will/index.md
-      - "هستی، آینه‌ای است؛ اما انعکاس آن چیست؟": articles/existence-mirror/index.md
-      - "حقیقت و واقعیت: از نیچه تا پساانسان‌گرایی": articles/truth-and-reality/index.md
-      - "توازن طبیعت و بقای گونه‌ها": articles/balance-of-nature/index.md
-      - "وقتی کدها آینه می‌سازند": articles/when-codes-make-mirrors/index.md
-      - "خداوند در آینهٔ عرفان، فلسفه و علم": articles/god-in-three-mirrors/index.md
-      - "ارتعاش آزاد سازه و نوسانات خلأ": articles/structural-vibration-quantum-vacuum/index.md
-      - موضوع‌ها: articles/topics.md
+      # Each group below is a section of the side menu and of the articles page.
+      - "🌌 فیزیک: از نظم تا ارتعاش خلأ":
+          - articles/groups/physics/index.md
+          - "چگونه نظم به بی‌نظمی می‌انجامد": articles/order-to-disorder/index.md
+          - "ارتعاش آزاد سازه و نوسانات خلأ": articles/structural-vibration-quantum-vacuum/index.md
+      - "⏳ زمان، تقدیر و اختیار":
+          - articles/groups/time-and-fate/index.md
+          - "زمان، سایه‌ای که ذهن را می‌فریبد": articles/time-illusion/index.md
+          - "پندار جاودانه": articles/eternal-illusion/index.md
+          - "سرابِ اختیار در کشاکشِ تقدیر": articles/mirage-of-free-will/index.md
+      - "🪞 آینه‌های هستی: آگاهی، حقیقت و خدا":
+          - articles/groups/mirrors-of-being/index.md
+          - "هستی، آینه‌ای است؛ اما انعکاس آن چیست؟": articles/existence-mirror/index.md
+          - "حقیقت و واقعیت: از نیچه تا پساانسان‌گرایی": articles/truth-and-reality/index.md
+          - "وقتی کدها آینه می‌سازند": articles/when-codes-make-mirrors/index.md
+          - "خداوند در آینهٔ عرفان، فلسفه و علم": articles/god-in-three-mirrors/index.md
+      - "🌿 طبیعت، تکرار و تکامل":
+          - articles/groups/nature/index.md
+          - "تکرار: جوهرهٔ هستی و تکامل انسان": articles/repetition/index.md
+          - "توازن طبیعت و بقای گونه‌ها": articles/balance-of-nature/index.md
+      - "🏷 موضوع‌ها": articles/topics.md
   - کتاب‌ها:
       - "افق‌های ایمنی":
           - books/horizons-of-safety/index.md

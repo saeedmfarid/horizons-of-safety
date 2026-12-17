@@ -4,6 +4,7 @@ description: اگر واقعیت فقط یک کد باشد، آگاهی چه م�
 author: اندیشه پنهان
 date: 2025-06-16
 tags: [فلسفهٔ ذهن, آگاهی, فرضیهٔ شبیه‌سازی]
+level: متوسط
 cover: cover.jpg
 source: https://t.me/hidden_thought/805
 ---

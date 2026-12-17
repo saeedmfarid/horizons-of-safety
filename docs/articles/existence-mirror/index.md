@@ -4,6 +4,7 @@ description: آیا ما موجوداتی مستقلیم یا پژواکی از 
 author: اندیشه پنهان
 date: 2025-06-02
 tags: [علم, فلسفه, عرفان, وحدت وجود]
+level: متوسط
 cover: cover.jpg
 source: https://t.me/hidden_thought/739
 downloads:

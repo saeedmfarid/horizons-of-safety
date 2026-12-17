@@ -4,6 +4,7 @@ description: «پچ‌پچ گربه‌ها در سایهٔ موش‌ها»؛ آ�
 author: اندیشه پنهان
 date: 2025-06-16
 tags: [فلسفه, زیست‌شناسی, اخلاق]
+level: عمومی
 cover: cover.jpg
 source: https://t.me/hidden_thought/800
 ---

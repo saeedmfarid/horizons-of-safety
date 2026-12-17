@@ -4,6 +4,7 @@ description: از اصل عدم قطعیت تا انرژی تاریک؛ نظم �
 author: اندیشه پنهان
 date: 2025-05-21
 tags: [فیزیک, آشوب و نظم, کیهان‌شناسی]
+level: متوسط
 cover: cover.jpg
 source: https://t.me/hidden_thought/682
 downloads:

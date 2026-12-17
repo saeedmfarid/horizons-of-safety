@@ -7,6 +7,7 @@ the next run, so the bot is always on. Members need no technical knowledge:
 commands are tappable /commands (typed Persian hashtags work too).
 
   /article, then any posts, photos, files and links, then /done
+  (several articles in one go: /next, or /article again, between them)
                       -> a pull request with a draft in drafts/<id>/: every
                          message in order with its source (content.md), the
                          links apart from the text (links.md), images/, files/
@@ -88,7 +89,8 @@ HELP = """📚 راهنمای ربات کتابخانه
 روی هر دستور آبی بزنید:
 
 ✍️ مشارکت
-/article  شروع ارسال یک مقالهٔ تازه
+/article  شروع ارسال مقالهٔ تازه
+/next  مقالهٔ بعدی در همان ارسال (برای فرستادن چند مقاله یک‌جا)
 /edit  شروع ویرایش یک مقالهٔ موجود
 /done  پایان ارسال و ثبت
 /fetch  آوردن پست‌های کانال از روی لینکشان
@@ -116,8 +118,16 @@ START_NEW = """📥 ارسال مقالهٔ تازه شروع شد.
 
 زیر هر مورد که دریافت شد 👍 می‌گذارم.
 
-✅ تمام شد؟ /done
+📚 چند مقاله دارید؟ همه را در همین ارسال بفرستید: پست‌های مقالهٔ اول را فوروارد کنید، /next بزنید، پست‌های مقالهٔ دوم، /next، و همین‌طور تا آخر.
+
+✅ همه تمام شد؟ /done (فقط یک بار، در آخر)
 ✖️ منصرف شدید؟ /cancel"""
+
+NEXT_ARTICLE = """📄 مقالهٔ {n} شروع شد؛ مقالهٔ قبلی ({items} مورد) ذخیره شد.
+پست‌های این مقاله را فوروارد کنید.
+
+➡️ مقالهٔ بعدی: /next
+✅ همه تمام شد: /done"""
 
 START_EDIT = """✏️ ویرایش «{title}» شروع شد.
 
@@ -150,6 +160,10 @@ GUIDE_ARTICLE = """➕ راهنمای ارسال مقالهٔ تازه
    • وسط کار می‌توانید توضیح هم بنویسید، مثلاً «این عکس جلد باشد».
    • می‌توانید چند پست را در کانال با هم انتخاب کنید و یک‌جا فوروارد کنید.
 ۳. وقتی تمام شد روی /done بزنید.
+
+📚 چند مقاله با هم (مثلاً ۱۰ مقاله که هرکدام ۳ یا ۴ پست است):
+/article ← پست‌های مقالهٔ ۱ ← /next ← پست‌های مقالهٔ ۲ ← /next ← … ← /done
+فقط یک بار /article در اول و یک بار /done در آخر. ربات هر مقاله را جدا نگه می‌دارد.
 
 همه با هم یک «پیش‌نویس» می‌شوند و برای مدیر فرستاده می‌شوند. مدیر آن را مرتب می‌کند و بعد از انتشار، خبرش را همین‌جا می‌دهم.
 
@@ -204,6 +218,7 @@ COMMANDS = [  # shown in Telegram's "/" menu
     ("help", "راهنمای ربات"),
     ("article", "شروع ارسال مقالهٔ تازه"),
     ("edit", "شروع ویرایش یک مقاله"),
+    ("next", "مقالهٔ بعدی در همان ارسال"),
     ("done", "پایان ارسال و ثبت"),
     ("cancel", "لغو ارسال"),
     ("fetch", "آوردن پست‌های کانال از روی لینکشان"),
@@ -224,7 +239,7 @@ COMMANDS = [  # shown in Telegram's "/" menu
 KEYWORDS = {
     "راهنما": "help", "کمک": "help",
     "راهنما_مقاله": "guide_article", "راهنمای_مقاله": "guide_article",
-    "راهنما_ویرایش": "guide_edit", "شروع": "article", "پایان": "done", "تمام": "done",
+    "راهنما_ویرایش": "guide_edit", "شروع": "article", "بعدی": "next", "مقاله_بعدی": "next", "پایان": "done", "تمام": "done",
     "لغو": "cancel", "پین": "pin", "بیاور": "fetch", "دریافت": "fetch",
     "راهنما_اصلاح": "guide_fix", "راهنمای_اصلاح": "guide_fix",
     "مقاله": "article", "مقاله_جدید": "article", "افزودن_مقاله": "article",
@@ -549,12 +564,25 @@ def cmd_fix(msg: dict, arg: str):
     reply(msg, f"✅ درخواست اصلاح ثبت شد و منتظر تأیید مدیر است:\n{url}")
 
 
+def grouped(items: list[dict]) -> list[tuple[str, list[dict]]]:
+    """Articles by their group, in the order of the site's menu; newest first in each."""
+    order = list(dict.fromkeys(lib.groups().values()))
+    out = [(g, [a for a in reversed(items) if a["group"] == g]) for g in order]
+    rest = [a for a in reversed(items) if a["group"] not in order]
+    return [(g, xs) for g, xs in out if xs] + ([("📄 دیگر مقاله‌ها", rest)] if rest else [])
+
+
+def level_line(a: dict) -> str:
+    return f"{lib.LEVELS[a['level']]} {a['level']} · ⏱ {lib.fa(a['minutes'])} دقیقه"
+
+
 def cmd_list(msg: dict):
     items = lib.articles()
-    lines = [f"{lib.fa(a['n'])}. {a['title']}\n    {lib.fa_date(a['date'])} · {lib.fa(a['minutes'])} دقیقه · /a{a['n']}"
-             for a in reversed(items)]
-    reply(msg, f"📋 مقاله‌های کتابخانه ({lib.fa(len(items))}، تازه‌ترین بالا)\n"
-               "برای خلاصه و سرفصل‌های هر مقاله روی /a… کنار آن بزنید.\n\n" + "\n\n".join(lines) +
+    parts = [f"{g}\n" + "\n".join(f"{lib.fa(a['n'])}. {a['title']}\n    {level_line(a)} · /a{a['n']}" for a in xs)
+             for g, xs in grouped(items)]
+    reply(msg, f"📋 مقاله‌های کتابخانه ({lib.fa(len(items))})، دسته‌به‌دسته\n"
+               "🟢 عمومی · 🟡 متوسط · 🔴 تخصصی؛ زمان‌ها تقریبی است.\n"
+               "برای خلاصه و سرفصل‌های هر مقاله روی /a… کنار آن بزنید.\n\n" + "\n\n".join(parts) +
           f"\n\n📘 کتاب: /book\n🌐 {SITE}/articles/")
 
 
@@ -579,7 +607,9 @@ def cmd_article_info(msg: dict, n: int):
     if a["description"]:
         parts.append(a["description"])
     meta = [x for x in (a["author"] and f"✍️ {a['author']}", a["date"] and f"📅 {lib.fa_date(a['date'])}",
-                        f"⏱ {lib.fa(a['minutes'])} دقیقه مطالعه ({lib.fa(a['words'])} کلمه)") if x]
+                        a["group"] and f"🗂 دسته: {a['group']}",
+                        f"{lib.LEVELS[a['level']]} سطح: {a['level']}",
+                        f"⏱ حدود {lib.fa(a['minutes'])} دقیقه مطالعه ({lib.fa(a['words'])} کلمه)") if x]
     parts.append("\n".join(meta))
     if a["tags"]:
         parts.append("🏷 موضوع‌ها: " + "، ".join(a["tags"]))
@@ -742,14 +772,17 @@ def pin_text() -> str:
     head = (f"<b>{PIN_HEAD}</b>\n"
             f"همهٔ مقاله‌ها و کتاب‌ها، رایگان و یک‌جا:\n🌐 {a(SITE + '/', 'ورود به کتابخانه')}\n\n"
             f"📘 کتاب: {a(bk['url'], bk['title'])} ({lib.fa(len(bk['chapters']))} بخش)\n\n"
-            f"📄 مقاله‌ها ({lib.fa(len(items))})، تازه‌ترین بالا:\n")
+            f"📄 مقاله‌ها ({lib.fa(len(items))})، دسته‌به‌دسته · 🟢 عمومی 🟡 متوسط 🔴 تخصصی:\n")
     tail = (f"\n\n🏷 {a(SITE + '/articles/topics/', 'مرور موضوعی')} · "
             f"💬 {a(SITE + '/contribute/', 'نظر و مشارکت')}\n"
             "🤖 راهنمای ربات: /help")
-    lines = [f"{lib.fa(x['n'])}. {a(x['url'], x['title'])}" for x in reversed(items)]
+    lines = []
+    for g, xs in grouped(items):
+        lines += [f"\n<b>{html.escape(g)}</b>"] + [
+            f"{lib.LEVELS[x['level']]} {a(x['url'], x['title'])} · {lib.fa(x['minutes'])} دقیقه" for x in xs]
     while lines and len(head + "\n".join(lines) + tail) > 3900:  # a message holds 4096 characters
         lines = lines[:-1]
-    more = len(items) - len(lines)
+    more = len(items) - sum(1 for x in lines if "<a " in x)
     if more:
         lines.append(f"… و {lib.fa(more)} مقالهٔ دیگر: {a(SITE + '/articles/', 'فهرست کامل')}")
     return head + "\n".join(lines) + tail
@@ -873,6 +906,9 @@ def save_draft(meta: dict, message: str):
 
 def start_draft(msg: dict, kind: str, slug: str | None = None, quiet: bool = False) -> dict | None:
     key = session_key(msg)
+    if key in SESSIONS and kind == "new" and SESSIONS[key]["kind"] == "new":
+        next_article(msg)  # /article again: the next of several articles
+        return None
     if key in SESSIONS:
         reply(msg, f"⚠️ شما یک ارسال باز دارید ({session_label(SESSIONS[key])}، "
                    f"{lib.fa(SESSIONS[key]['count'])} مورد).\nاول آن را تمام کنید: /done\nیا لغوش کنید: /cancel")
@@ -885,13 +921,15 @@ def start_draft(msg: dict, kind: str, slug: str | None = None, quiet: bool = Fal
             "chat": key[0], "user": key[1], "user_name": sender(msg),
             "branch": f"telegram/draft-{draft_id}", "folder": f"drafts/{draft_id}",
             "started": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-            "status": "open", "count": 0, "files": 0, "links": []}
+            "status": "open", "count": 0, "files": 0, "links": [],
+            "articles": [{"n": 1, "first": 1}] if kind == "new" else []}
     fresh_branch(meta["branch"])
     folder = ROOT / meta["folder"]
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "content.md").write_text(
         f"# {'ویرایش: ' + title if kind == 'edit' else 'پست‌های دریافت‌شده از کانال' if kind == 'import' else 'پیش‌نویس مقالهٔ تازه'}\n\n"
-        f"فرستنده: {meta['user_name']} · گروه تلگرام کتابخانه\n", encoding="utf-8")
+        f"فرستنده: {meta['user_name']} · گروه تلگرام کتابخانه\n"
+        + ("\n# 📄 مقالهٔ ۱\n" if kind == "new" else ""), encoding="utf-8")
     save_draft(meta, f"پیش‌نویس {draft_id}: شروع")
     SESSIONS[key] = meta
     if quiet:
@@ -901,6 +939,30 @@ def start_draft(msg: dict, kind: str, slug: str | None = None, quiet: bool = Fal
     if src and not (src.get("from") or {}).get("is_bot"):  # /article as a reply: keep that post too
         PENDING.setdefault(key, []).append(src)
     return meta
+
+
+def next_article(msg: dict):
+    """In a draft of new articles: what comes next belongs to another article."""
+    meta = SESSIONS.get(session_key(msg))
+    if not meta:
+        reply(msg, "⚠️ ارسال بازی ندارید. برای شروع: /article")
+        return
+    if meta["kind"] != "new":
+        reply(msg, f"⚠️ /next فقط در ارسال مقالهٔ تازه است؛ الان {session_label(meta)} باز است.\n"
+                   "تمامش کنید: /done · لغو: /cancel")
+        return
+    parts = meta.setdefault("articles", [{"n": 1, "first": 1}])
+    items = meta["count"] - parts[-1]["first"] + 1
+    if items <= 0:
+        reply(msg, f"⚠️ برای مقالهٔ {lib.fa(parts[-1]['n'])} هنوز چیزی نفرستاده‌اید؛ پست‌هایش را فوروارد کنید.")
+        return
+    checkout_draft(meta)
+    n = parts[-1]["n"] + 1
+    parts.append({"n": n, "first": meta["count"] + 1})
+    with open(ROOT / meta["folder"] / "content.md", "a", encoding="utf-8") as f:
+        f.write(f"\n\n---\n\n# 📄 مقالهٔ {lib.fa(n)}\n")
+    save_draft(meta, f"پیش‌نویس {meta['id']}: مقالهٔ {n}")
+    reply(msg, NEXT_ARTICLE.format(n=lib.fa(n), items=lib.fa(items)))
 
 
 def forward_source(msg: dict) -> str:
@@ -1128,7 +1190,8 @@ def flush(key: tuple[str, str]):
             known = already_in_library(m) if meta["kind"] == "new" else None
             if known:
                 notes.append(f"ℹ️ این پست همان مقالهٔ «{known['title']}» است که در کتابخانه هست (/a{known['n']}).\n"
-                             f"اگر می‌خواهید آن را ویرایش کنید: /cancel و بعد /edit{known['n']}")
+                             "اشکالی ندارد؛ مدیر هنگام آماده‌سازی کنارش می‌گذارد. "
+                             f"برای ویرایش خود آن مقاله، بعد از /done بزنید: /edit{known['n']}")
             links = [] if (m.get("forward_origin") or m.get("forward_date")) else cp.post_links(" ".join(msg_links(m)))
             if links:  # the member pasted post links: read those posts too
                 posts, failed = read_posts(links)
@@ -1180,7 +1243,7 @@ def finish_draft(msg: dict, extra: str = ""):
     content = (folder / "content.md").read_text(encoding="utf-8") if folder.exists() else ""
     for line in content.split("\n")[3:]:
         line = re.sub(r"[*_#>`\[\]]", "", line).strip()
-        if line and not line.startswith(("مورد", "فوروارد", "نوشتهٔ", "!", "📎", "عکس")):
+        if line and not line.startswith(("مورد", "فوروارد", "نوشتهٔ", "!", "📎", "عکس", "📄 مقالهٔ", "---")):
             first = line[:60]
             break
     if meta["kind"] == "import":
@@ -1193,6 +1256,12 @@ def finish_draft(msg: dict, extra: str = ""):
         page = f"{SITE}/articles/{meta['target']}/"
         task = (f"مطالب زیر را روی مقالهٔ `docs/articles/{meta['target']}/index.md` اعمال کنید "
                 f"({page}).")
+    elif len(meta.get("articles") or []) > 1:
+        many = len(meta["articles"])
+        title = f"پیش‌نویس {lib.fa(many)} مقالهٔ تازه: {first or meta['id']}…"
+        page = SITE
+        task = (f"`content.md` {lib.fa(many)} بخش «📄 مقالهٔ N» دارد؛ هر بخش یک مقالهٔ جداست. از هرکدام یک مقاله در "
+                "`docs/articles/<نام-انگلیسی-کوتاه>/index.md` بسازید (راهنما: CONTRIBUTING.md).")
     else:
         title = f"پیش‌نویس مقالهٔ تازه: {first or meta['id']}"
         page = SITE
@@ -1220,6 +1289,9 @@ def finish_draft(msg: dict, extra: str = ""):
     url = sh("gh", "pr", "create", "--base", "main", "--head", meta["branch"], "--title", title, "--body", body) \
         or "(dry run)"
     del SESSIONS[key]
+    many = len(meta.get("articles") or [])
+    if many > 1:
+        extra = f"\n📚 {lib.fa(many)} مقاله، هرکدام جدا." + extra
     reply(msg, f"✅ ثبت شد: {lib.fa(meta['count'])} مورد، {lib.fa(meta['files'])} فایل، "
                f"{lib.fa(len(meta['links']))} لینک.{extra}\nمنتظر تأیید و آماده‌سازی مدیر است:\n{url}\n\n"
                "بعد از انتشار، خبرش را همین‌جا می‌دهم.")
@@ -1394,6 +1466,7 @@ def handle(msg: dict):
         return
     actions = {"article": lambda: start_draft(msg, "new"), "new": lambda: start_draft(msg, "new"),
                "edit": lambda: cmd_edit(msg, arg),
+               "next": lambda: next_article(msg),
                "done": lambda: finish_draft(msg), "end": lambda: finish_draft(msg),
                "cancel": lambda: cancel_draft(msg),
                "fetch": lambda: cmd_fetch(msg, arg),

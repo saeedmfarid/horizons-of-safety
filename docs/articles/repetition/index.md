@@ -4,6 +4,7 @@ description: تکرار نه رکود، که بستر نظم، خلاقیت و �
 author: اندیشه پنهان
 date: 2025-05-24
 tags: [فلسفه, عرفان, زیست‌شناسی]
+level: عمومی
 cover: cover.jpg
 source: https://t.me/hidden_thought/700
 ---

@@ -4,6 +4,7 @@ description: سیر مفهوم حقیقت از پرسپکتیویسم نیچه �
 author: اندیشه پنهان
 date: 2025-06-14
 tags: [فلسفه, معرفت‌شناسی, نیچه]
+level: متوسط
 cover: cover.jpg
 source: https://t.me/hidden_thought/789
 downloads:

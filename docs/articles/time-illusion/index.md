@@ -4,6 +4,7 @@ description: ده دیدگاه فلسفی، علمی و عرفانی که زما
 author: اندیشه پنهان
 date: 2025-05-29
 tags: [فلسفه, فیزیک, زمان]
+level: عمومی
 cover: cover.jpg
 source: https://t.me/hidden_thought/726
 ---
