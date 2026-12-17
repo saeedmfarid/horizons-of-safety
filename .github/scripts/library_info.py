@@ -138,6 +138,7 @@ def articles() -> list[dict]:
             "date": str(meta.get("date") or ""),
             "tags": meta.get("tags") or [],
             "cover": meta.get("cover") or "",
+            "source": meta.get("source") or "",
             "downloads": len(downloads) if isinstance(downloads, list) else 1,
             "words": n,
             "minutes": minutes(n),

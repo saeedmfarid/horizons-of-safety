@@ -1,26 +1,29 @@
 #!/usr/bin/env python3
 """Telegram group -> GitHub bridge for the library.
 
-Runs on a schedule in GitHub Actions. It reads new messages that the bot
-received (Bot API getUpdates), and for each command from the allowed group:
+Runs in GitHub Actions and reads the messages the bot receives (Bot API
+getUpdates, long polling). Each run listens for about an hour and then starts
+the next run, so the bot is always on. Members need no technical knowledge:
+commands are tappable /commands (typed Persian hashtags work too).
 
-Members need no technical knowledge: every command also has a Persian
-hashtag form (#مقاله, #اصلاح, #پیشنهاد, #راهنما, #فهرست, #وضعیت), a bare
-/article, /fix or /suggest answers with a prompt that members reply to,
-"غلط: … / درست: …" lines alone are a fix, new members are welcomed, and
-"سلام" gets an introduction. With --announce-merged (run
-on a merged pull request) it tells the group that the change is going live.
-
-  /article            (as a reply to a post, or as the caption of a photo/file)
-                      -> a pull request that adds a new article
-  /update <slug>      (as a reply to the new text or a .docx)
-                      -> a pull request that replaces the text of an article
+  /article, then any posts, photos, files and links, then /done
+                      -> a pull request with a draft in drafts/<id>/: every
+                         message in order with its source (content.md), the
+                         links apart from the text (links.md), images/, files/
+  /edit[n], then material, then /done -> the same, to edit article n
+  /cancel             -> drops the open draft
+  /fetch (reply to a message with t.me post links, or /fetch_<message id>)
+                      -> reads the posts from their public pages, skips those
+                         already in the library, drafts the new ones
   /fix [slug]         with lines "غلط: …" and "درست: …" -> a pull request that
                       corrects that text wherever it is on the site
-  /suggest <text>     (or as a reply to a message)
-                      -> an issue with the suggestion or criticism
-  /id                 -> replies with the chat id (to configure the bridge)
-  /help               -> usage
+  /suggest <text>     (or as a reply to a message) -> an issue
+  /library /list /a<n> /book /c<n> /topics /search /improve
+                      -> answers about the library's current content
+  /status /id /help
+
+With --announce-merged (run on a merged pull request) it tells the group that
+the change is live, or that a draft reached the repository.
 
 Environment:
   TELEGRAM_BOT_TOKEN      bot token from @BotFather (secret)
@@ -28,6 +31,7 @@ Environment:
   TELEGRAM_ALLOWED_USERS  optional comma-separated user ids; empty = everyone
                           in that group
   GH_TOKEN                token for the gh CLI (the workflow's GITHUB_TOKEN)
+  TELEGRAM_ALWAYS_ON      "false" to listen only while the schedule runs
   DRY_RUN=1, UPDATES_FILE, FILES_DIR   local testing without network or git
 """
 
@@ -48,20 +52,24 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import channel_posts as cp  # noqa: E402
 import library_info as lib  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 ARTICLES = ROOT / "docs" / "articles"
-MKDOCS = ROOT / "mkdocs.yml"
-NAV_ANCHOR = "      - موضوع‌ها: articles/topics.md"
+REPO = os.environ.get("GITHUB_REPOSITORY", "saeedmfarid/horizons-of-safety")
 SITE = "https://saeedmfarid.github.io/horizons-of-safety"
 
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 ALLOWED = {u.strip() for u in os.environ.get("TELEGRAM_ALLOWED_USERS", "").split(",") if u.strip()}
 DRY = os.environ.get("DRY_RUN") == "1"
-LISTEN = int(os.environ.get("TELEGRAM_LISTEN_MINUTES") or 10) * 60  # stay after the last message
-MAX_RUN = 25 * 60  # never keep one run longer than this
+# GitHub's schedule is too unreliable for a chat bot, so by default each run
+# listens for RUN_MINUTES and then starts the next run itself.
+ALWAYS_ON = os.environ.get("TELEGRAM_ALWAYS_ON", "true").strip().lower() != "false"
+RUN_MINUTES = int(os.environ.get("TELEGRAM_RUN_MINUTES") or 55)
+LISTEN = int(os.environ.get("TELEGRAM_LISTEN_MINUTES") or 10) * 60  # without ALWAYS_ON: stay after the last message
+MAX_BYTES = 20 * 1024 * 1024  # the Bot API lets bots download files up to 20 MB
 API = f"https://api.telegram.org/bot{TOKEN}"
 
 BOT = "ربات کتابخانهٔ اندیشه پنهان"
@@ -71,16 +79,17 @@ GREETING = """سلام 👋 من ربات کتابخانهٔ «اندیشه پن
 هر چیزی که اینجا برای کتابخانه بفرستید، به‌صورت «درخواست تغییر» برای مدیر سایت ثبت می‌شود و بعد از تأیید او روی سایت می‌رود. لازم نیست چیزی از گیت‌هاب یا برنامه‌نویسی بدانید.
 
 برای دیدن کارهایی که می‌توانید بکنید، روی این بزنید:
-/help
-
-⏱ اولین جواب من ممکن است چند دقیقه طول بکشد؛ بعد از آن تا ۱۰ دقیقه فوری جواب می‌دهم."""
+/help"""
 
 HELP = """📚 راهنمای ربات کتابخانه
 روی هر دستور آبی بزنید:
 
 ✍️ مشارکت
-/article  افزودن مقالهٔ تازه
-/fix  اصلاح یک غلط یا جمله در سایت
+/article  شروع ارسال یک مقالهٔ تازه
+/edit  شروع ویرایش یک مقالهٔ موجود
+/done  پایان ارسال و ثبت
+/fetch  آوردن پست‌های کانال از روی لینکشان
+/fix  اصلاح سریع یک غلط
 /suggest  نظر، نقد یا پیشنهاد
 /status  کارهایی که منتظر تأیید مدیرند
 
@@ -92,20 +101,28 @@ HELP = """📚 راهنمای ربات کتابخانه
 /search  جست‌وجو در متن مقاله‌ها و کتاب
 /improve  پیشنهادهای بهبود کتابخانه
 
-📘 راهنمای کامل: /guide_article و /guide_fix
+📘 راهنمای کامل: /guide_article · /guide_edit · /guide_fetch · /guide_fix
 
 🌐 سایت: {site}
 هیچ چیزی بدون تأیید مدیر روی سایت نمی‌رود؛ پس نگران خراب شدن چیزی نباشید."""
 
-# The bot's own prompts: a member answers one by replying to it. Their first
-# line identifies them, so keep it unique.
-ARTICLE_PROMPT = """➕ ارسال مقالهٔ تازه
-مقاله را در پاسخ (Reply) به همین پیام بفرستید:
-• متن مقاله: خط اول عنوان، بقیه متن، هشتگ‌ها (مثل #فلسفه) موضوع‌ها
-• یا عکس با متن زیرش (عکس جلد مقاله می‌شود)
-• یا فایل Word (برای مقالهٔ طولانی) یا PDF
+START_NEW = """📥 ارسال مقالهٔ تازه شروع شد.
 
-راهنمای کامل: /guide_article"""
+حالا هر چه مربوط به این مقاله است بفرستید یا از کانال فوروارد کنید: متن‌ها، عکس‌ها، فایل‌ها، لینک‌ها، منابع. هر تعداد و به هر ترتیب؛ لازم نیست جدا یا مرتبشان کنید.
+
+زیر هر مورد که دریافت شد 👍 می‌گذارم.
+
+✅ تمام شد؟ /done
+✖️ منصرف شدید؟ /cancel"""
+
+START_EDIT = """✏️ ویرایش «{title}» شروع شد.
+
+اصلاح‌ها، بخش‌های تازه، توضیح‌ها، فایل‌ها یا پست‌های کانال را بفرستید یا فوروارد کنید. اگر بخشی باید عوض شود، بنویسید کدام بخش و چه چیزی جایش بیاید؛ لازم نیست دقیق یا مرتب باشد.
+
+زیر هر مورد که دریافت شد 👍 می‌گذارم.
+
+✅ تمام شد؟ /done
+✖️ منصرف شدید؟ /cancel"""
 
 FIX_PROMPT = """✏️ اصلاح متن سایت
 در پاسخ (Reply) به همین پیام، دو خط بنویسید:
@@ -121,22 +138,40 @@ SUGGEST_PROMPT = """💬 ثبت نظر یا پیشنهاد
 SEARCH_PROMPT = """🔎 جست‌وجو در کتابخانه
 کلمه یا عبارتی را که دنبالش هستید در پاسخ (Reply) به همین پیام بنویسید."""
 
-GUIDE_ARTICLE = """➕ راهنمای افزودن مقاله، قدم‌به‌قدم
+GUIDE_ARTICLE = """➕ راهنمای ارسال مقالهٔ تازه
 
 ۱. روی /article بزنید.
-۲. ربات پیامی می‌فرستد. روی آن پیام «Reply» بزنید و مقاله را بفرستید:
-   • خط اول = عنوان مقاله
-   • بقیه = متن مقاله
-   • هشتگ‌ها (مثل #فلسفه #عرفان) = موضوع‌های مقاله
-   • اگر عکس دارد، متن را زیر عکس بنویسید؛ عکس جلد مقاله می‌شود.
-   • اگر مقاله طولانی است، فایل Word آن را بفرستید. فایل PDF هم به‌عنوان نسخهٔ قابل دانلود گذاشته می‌شود.
-۳. لینک درخواست را جواب می‌دهم. بعد از تأیید مدیر، خبر انتشار را همین‌جا می‌دهم.
+۲. هر چه مربوط به مقاله است بفرستید یا از کانال فوروارد کنید: چند پست پشت سر هم، عکس، فایل Word یا PDF، لینک‌ها و منابع.
+   • لازم نیست چیزی را جدا یا مرتب کنید؛ ربات متن، لینک‌ها و فایل‌ها را خودش تفکیک می‌کند.
+   • وسط کار می‌توانید توضیح هم بنویسید، مثلاً «این عکس جلد باشد».
+   • می‌توانید چند پست را در کانال با هم انتخاب کنید و یک‌جا فوروارد کنید.
+۳. وقتی تمام شد روی /done بزنید.
 
-💡 مقاله از قبل در گروه هست؟ روی همان پست «Reply» بزنید، / را تایپ کنید و از منو article را انتخاب کنید.
+همه با هم یک «پیش‌نویس» می‌شوند و برای مدیر فرستاده می‌شوند. مدیر آن را مرتب می‌کند و بعد از انتشار، خبرش را همین‌جا می‌دهم.
 
-💡 برای جایگزین کردن کل متن یک مقالهٔ موجود: روی متن یا فایل Word جدید Reply بزنید و بنویسید:
-/update نام-کوتاه-مقاله
-(نام کوتاه را با /list ببینید)"""
+منصرف شدید؟ /cancel"""
+
+GUIDE_FETCH = """🔗 آوردن پست‌های کانال از روی لینک
+
+فهرستی از لینک پست‌های کانال دارید (مثلاً فهرست همهٔ مقاله‌ها)؟
+۱. آن را در گروه بفرستید.
+۲. ربات می‌پرسد؛ روی /fetch_… که می‌فرستد بزنید (یا روی همان پیام Reply بزنید و /fetch بفرستید).
+۳. ربات همهٔ لینک‌ها را می‌خواند و می‌گوید:
+   ✅ کدام‌ها از قبل در کتابخانه هستند
+   🆕 کدام‌ها تازه‌اند؛ پست‌های فقط‌متنی کامل برای مدیر فرستاده می‌شوند
+   📥 کدام‌ها را باید فوروارد کنید
+
+⚠️ تلگرام متن کامل پست‌هایی را که عکس یا فایل دارند بیرون از برنامه نشان نمی‌دهد؛ از روی لینک فقط ابتدای آن‌ها خوانده می‌شود. آن‌ها را با /article فوروارد کنید."""
+
+GUIDE_EDIT = """✏️ راهنمای ویرایش یک مقاله
+
+۱. روی /edit بزنید و از فهرست، مقاله را انتخاب کنید.
+۲. هر چه برای ویرایش لازم است بفرستید یا فوروارد کنید: متن اصلاح‌شده، بخش تازه، توضیح («پاراگراف دوم حذف شود»)، عکس، فایل یا پست کانال.
+۳. وقتی تمام شد روی /done بزنید.
+
+همه با هم برای مدیر فرستاده می‌شود تا اعمالش کند.
+
+💡 فقط یک غلط کوچک است؟ /fix سریع‌تر است."""
 
 GUIDE_FIX = """✏️ راهنمای اصلاح، قدم‌به‌قدم
 
@@ -163,18 +198,20 @@ WELCOME = """{name} عزیز، به گروه کتابخانهٔ «اندیشه �
 
 COMMANDS = [  # shown in Telegram's "/" menu
     ("help", "راهنمای ربات"),
-    ("article", "افزودن مقاله (در پاسخ به پست مقاله)"),
-    ("fix", "اصلاح یک غلط (غلط: … / درست: …)"),
+    ("article", "شروع ارسال مقالهٔ تازه"),
+    ("edit", "شروع ویرایش یک مقاله"),
+    ("done", "پایان ارسال و ثبت"),
+    ("cancel", "لغو ارسال"),
+    ("fetch", "آوردن پست‌های کانال از روی لینکشان"),
+    ("fix", "اصلاح سریع یک غلط"),
     ("suggest", "ثبت نظر یا پیشنهاد"),
-    ("list", "فهرست مقاله‌ها"),
     ("status", "درخواست‌های منتظر تأیید"),
-    ("library", "نمای کلی کتابخانه و تازه‌ترین‌ها"),
+    ("library", "نمای کلی کتابخانه"),
+    ("list", "فهرست مقاله‌ها"),
     ("book", "کتاب افق‌های ایمنی و فصل‌هایش"),
     ("topics", "موضوع‌ها"),
     ("search", "جست‌وجو در مطالب"),
     ("improve", "پیشنهادهای بهبود کتابخانه"),
-    ("guide_article", "راهنمای کامل افزودن مقاله"),
-    ("guide_fix", "راهنمای کامل اصلاح متن"),
 ]
 
 # Persian hashtag keywords -> commands (typed by hand; tapping a hashtag in
@@ -182,10 +219,11 @@ COMMANDS = [  # shown in Telegram's "/" menu
 KEYWORDS = {
     "راهنما": "help", "کمک": "help",
     "راهنما_مقاله": "guide_article", "راهنمای_مقاله": "guide_article",
+    "راهنما_ویرایش": "guide_edit", "شروع": "article", "پایان": "done", "تمام": "done",
+    "لغو": "cancel", "بیاور": "fetch", "دریافت": "fetch",
     "راهنما_اصلاح": "guide_fix", "راهنمای_اصلاح": "guide_fix",
     "مقاله": "article", "مقاله_جدید": "article", "افزودن_مقاله": "article",
-    "اصلاح": "fix", "ویرایش": "fix",
-    "جایگزینی": "update",
+    "اصلاح": "fix", "ویرایش": "edit",
     "پیشنهاد": "suggest", "نظر": "suggest", "نقد": "suggest",
     "فهرست": "list", "وضعیت": "status", "کتابخانه": "library", "کتاب": "book",
     "موضوع‌ها": "topics", "موضوعها": "topics", "جستجو": "search", "جست‌وجو": "search",
@@ -319,51 +357,6 @@ def entities_to_md(text: str, entities: list | None) -> str:
     return "".join(out)
 
 
-FOOTER = re.compile(r'^\s*(📌\s*)?(https?://t\.me/hidden_thought\S*|"?اندیشه پنهان"?|(اثر|مقاله)\s*(از)?\s*:?\s*"?اندیشه پنهان"?|مقاله\s*از\s*:?)\s*$')
-
-
-def clean_text(md: str) -> tuple[str, list[str]]:
-    tags = []
-
-    def tag(m):
-        tags.append(m.group(1).replace("_", " "))
-        return ""
-
-    md = re.sub(r"(?<!\w)#([\w‌]+)", tag, md)
-    md = re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", "", md)
-    lines = [ln.rstrip() for ln in md.replace("\r", "").split("\n")]
-    while lines and (not lines[-1].strip() or FOOTER.match(lines[-1])):
-        lines.pop()
-    return "\n".join(lines).strip(), list(dict.fromkeys(tags))
-
-
-def hard_breaks(md: str) -> str:
-    """Telegram line breaks are meaningful; keep them in markdown."""
-    out = []
-    for block in re.split(r"\n\s*\n", md):
-        lines = block.split("\n")
-        if any(l.lstrip().startswith(("- ", "* ", "> ", "```", "|")) or re.match(r"\s*\d+[.)] ", l) for l in lines):
-            out.append(block)
-        else:
-            out.append("  \n".join(lines))
-    return "\n\n".join(out)
-
-
-def split_title(md: str) -> tuple[str, str]:
-    lines = md.split("\n")
-    while lines and not lines[0].strip():
-        lines.pop(0)
-    title = re.sub(r"[*_`#\[\]]|\(https?://[^)]*\)", "", lines[0] if lines else "").strip(" :«»\"")
-    return title or "مقالهٔ بی‌عنوان", "\n".join(lines[1:]).strip()
-
-
-def describe(body: str) -> str:
-    plain = re.sub(r"[*_`#>\[\]]|\(https?://[^)]*\)", "", body)
-    plain = " ".join(plain.split())
-    if len(plain) <= 160:
-        return plain
-    cut = plain[:160]
-    return cut[: cut.rfind(" ")] + "…"
 
 
 def docx_to_md(path: Path, media_dir: Path) -> str:
@@ -381,46 +374,7 @@ def docx_to_md(path: Path, media_dir: Path) -> str:
     return md.strip()
 
 
-def docx_title(path: Path) -> str:
-    import zipfile
-    try:
-        xml = zipfile.ZipFile(path).read("docProps/core.xml").decode("utf-8")
-    except (KeyError, zipfile.BadZipFile):
-        return ""
-    m = re.search(r"<dc:title>(.*?)</dc:title>", xml, re.S)
-    return re.sub(r"<[^>]+>", "", m.group(1)).strip() if m else ""
-
-
-def q(s: str) -> str:
-    return json.dumps(s, ensure_ascii=False)
-
-
 # ------------------------------------------------------------------ content
-def gather(src: dict, workdir: Path) -> dict:
-    """Collect text, cover and attachments from one Telegram message."""
-    text = src.get("text") or src.get("caption") or ""
-    ents = src.get("entities") or src.get("caption_entities")
-    md = entities_to_md(text, ents)
-    # drop the command itself (and the article name after /update or #جایگزینی)
-    md = re.sub(r"^\s*(?:/update(?:@\w+)?|#جایگزینی)(?:[ \t]+\S+)?[ \t]*\n?", "", md)
-    md = re.sub(r"^\s*(?:/article(?:@\w+)?|#(?:مقاله|مقاله_جدید|افزودن_مقاله))[ \t]*\n?", "", md)
-    md, tags = clean_text(md)
-    tags = [t for t in tags if t.replace(" ", "_") not in KEYWORDS]
-    got = {"md": md, "tags": tags, "cover": None, "docx": None, "pdf": None}
-    if src.get("photo"):
-        got["cover"] = download(src["photo"][-1]["file_id"], workdir / "cover.jpg")
-    doc = src.get("document")
-    if doc:
-        name = doc.get("file_name", "file").lower()
-        if name.endswith(".docx"):
-            got["docx"] = download(doc["file_id"], workdir / "source.docx")
-        elif name.endswith(".pdf"):
-            got["pdf"] = download(doc["file_id"], workdir / "article.pdf")
-        elif doc.get("mime_type", "").startswith("image/"):
-            got["cover"] = download(doc["file_id"], workdir / "cover.jpg")
-    return got
-
-
 def sender(msg: dict) -> str:
     u = msg.get("from") or {}
     return " ".join(x for x in (u.get("first_name"), u.get("last_name")) if x) or "عضو گروه"
@@ -445,73 +399,25 @@ def open_pr(branch: str, title: str, body: str, paths: list[str]) -> str:
 
 
 def fresh_branch(branch: str):
+    sync_main(force=True)
     sh("git", "checkout", "-q", "-B", branch, "origin/main")
 
 
+_synced = 0.0
+
+
+def sync_main(force: bool = False):
+    """A run lasts up to an hour: follow main so answers and new branches are current."""
+    global _synced
+    if DRY or (not force and time.monotonic() - _synced < 30):
+        return
+    sh("git", "fetch", "-q", "origin", "main", check=False)
+    sh("git", "checkout", "-q", "-f", "-B", "main", "origin/main", check=False)
+    sh("git", "clean", "-fdq", "docs", "drafts", check=False)
+    _synced = time.monotonic()
+
+
 # ------------------------------------------------------------------ commands
-def cmd_article(msg: dict):
-    src = msg.get("reply_to_message") or msg
-    date = dt.datetime.fromtimestamp(src.get("forward_date") or src["date"], dt.timezone.utc).date()
-    slug = f"{date.isoformat()}-{src['message_id']}"
-    branch = f"telegram/article-{slug}"
-    fresh_branch(branch)
-    folder = ARTICLES / slug
-    folder.mkdir(parents=True, exist_ok=True)
-    got = gather(src, folder)
-    title, body = split_title(got["md"])
-    if got["docx"]:
-        docbody = docx_to_md(got["docx"], folder / "media")
-        if not got["md"]:
-            meta_title = docx_title(got["docx"])
-            first_h = re.match(r"^#\s+(.+)", docbody)
-            if meta_title:
-                title = meta_title
-            elif first_h:
-                title = first_h.group(1).strip()
-                docbody = docbody[first_h.end():].lstrip()
-        body = (hard_breaks(body) + "\n\n" if body else "") + re.sub(r"^# ", "## ", docbody, flags=re.M)
-        got["docx"].rename(folder / f"{slug}.docx")
-    else:
-        body = hard_breaks(body)
-    downloads = []
-    if got["pdf"]:
-        got["pdf"].rename(folder / f"{slug}.pdf")
-        downloads.append((f"{slug}.pdf", "دانلود PDF"))
-    if (folder / f"{slug}.docx").exists():
-        downloads.append((f"{slug}.docx", "دانلود نسخهٔ Word"))
-    if not body:
-        body = "*(متن مقاله هنوز اضافه نشده است.)*"
-
-    fm = ["---", f"title: {q(title)}", f"description: {q(describe(body))}",
-          f"author: {q('اندیشه پنهان')}", f"date: {date.isoformat()}",
-          f"tags: [{', '.join(q(t) for t in got['tags'])}]"]
-    if got["cover"]:
-        fm.append("cover: cover.jpg")
-    if downloads:
-        fm.append("downloads:")
-        fm += [f"  - {{file: {f}, label: {q(l)}}}" for f, l in downloads]
-    fm.append("---")
-    (folder / "index.md").write_text("\n".join(fm) + f"\n\n# {title}\n\n{body}\n", encoding="utf-8")
-
-    nav = MKDOCS.read_text(encoding="utf-8")
-    nav = nav.replace(NAV_ANCHOR, f"      - {q(title)}: articles/{slug}/index.md\n{NAV_ANCHOR}", 1)
-    MKDOCS.write_text(nav, encoding="utf-8")
-
-    checks = ["- [ ] عنوان، توضیح کوتاه و برچسب‌ها (موضوع‌ها) را در سرصفحهٔ `index.md` بررسی کنید.",
-              "- [ ] در صورت تمایل نام پوشه را به یک نام انگلیسی کوتاه تغییر دهید (و همان را در `mkdocs.yml`)."]
-    if not got["cover"]:
-        checks.append("- [ ] تصویر جلد ندارد: یک `cover.jpg` به پوشه اضافه کنید و `cover: cover.jpg` را به سرصفحه بیفزایید.")
-    if got["pdf"] and not got["docx"]:
-        checks.append("- [ ] متن کامل فقط در PDF است؛ متن را در `index.md` اضافه کنید تا در سایت خوانده و جست‌وجو شود.")
-    pr_body = (f"مقالهٔ تازه از گروه تلگرام، ارسال‌شده توسط **{sender(msg)}**.\n\n"
-               f"پس از merge در این نشانی منتشر می‌شود: {SITE}/articles/{slug}/\n\n"
-               "**پیش از merge:**\n" + "\n".join(checks) +
-               f"\n\n<!-- page: {SITE}/articles/{slug}/ -->\n---\n_ساخته‌شده خودکار توسط {BOT}_")
-    url = open_pr(branch, f"مقالهٔ تازه: {title}", pr_body,
-                  [str(folder.relative_to(ROOT)), "mkdocs.yml"])
-    reply(msg, f"✅ مقالهٔ «{title}» ثبت شد و منتظر تأیید مدیر است:\n{url}\n\nبعد از تأیید، خبر انتشار را همین‌جا می‌دهم.")
-
-
 def articles_list() -> list[tuple[str, str]]:
     out = []
     for page in sorted(ARTICLES.glob("*/index.md")):
@@ -537,41 +443,6 @@ def find_article(arg: str, msg: dict) -> str | None:
     else:
         reply(msg, f"⚠️ مقاله‌ای با نام «{key}» پیدا نشد. فهرست مقاله‌ها را با /list ببینید.")
     return None
-
-
-def cmd_update(msg: dict, arg: str):
-    slug = find_article(arg.split("\n")[0], msg)
-    if not slug:
-        return
-    src = msg.get("reply_to_message")
-    if not src:
-        reply(msg, "⚠️ /update را در پاسخ (Reply) به متن جدید یا فایل Word بفرستید.\nراهنما: /guide_article")
-        return
-    branch = f"telegram/update-{slug}-{msg['message_id']}"
-    fresh_branch(branch)
-    folder = ARTICLES / slug
-    page = folder / "index.md"
-    with tempfile.TemporaryDirectory() as tmp:
-        got = gather(src, Path(tmp))
-        if got["docx"]:
-            body = docx_to_md(got["docx"], folder / "media")
-            body = re.sub(r"^#\s+.+\n", "", body, count=1)
-            body = re.sub(r"^# ", "## ", body, flags=re.M)
-        else:
-            body = hard_breaks(got["md"])
-        old = page.read_text(encoding="utf-8")
-        fm = re.match(r"^---\n.*?\n---\n", old, re.S)
-        h1 = re.search(r"^# .+$", old, re.M)
-        page.write_text((fm.group(0) if fm else "") + "\n" + (h1.group(0) if h1 else "") + "\n\n" + body + "\n",
-                        encoding="utf-8")
-        if got["cover"]:
-            shutil.copy(got["cover"], folder / "cover.jpg")
-    pr_body = (f"به‌روزرسانی متن مقالهٔ `{slug}` از گروه تلگرام، ارسال‌شده توسط **{sender(msg)}**.\n\n"
-               f"صفحهٔ فعلی: {SITE}/articles/{slug}/\n\n"
-               "تغییرات را در تب **Files changed** بررسی کنید؛ سرصفحه و عنوان دست‌نخورده مانده‌اند."
-               f"\n\n<!-- page: {SITE}/articles/{slug}/ -->\n---\n_ساخته‌شده خودکار توسط {BOT}_")
-    url = open_pr(branch, f"به‌روزرسانی مقاله: {slug}", pr_body, [str(folder.relative_to(ROOT))])
-    reply(msg, f"✅ متن جدید «{slug}» ثبت شد و منتظر تأیید مدیر است:\n{url}")
 
 
 def cmd_suggest(msg: dict, arg: str):
@@ -708,7 +579,7 @@ def cmd_article_info(msg: dict, n: int):
     if a["downloads"]:
         parts.append(f"⬇️ {lib.fa(a['downloads'])} فایل قابل دانلود در صفحهٔ مقاله")
     parts.append(f"🌐 {a['url']}\nنام کوتاه: {a['slug']}\n"
-                 f"غلطی دیدید؟ /fix" + neighbours("a", n, len(items), "مقالهٔ"))
+                 f"✏️ ویرایش این مقاله: /edit{n} · غلط کوچک: /fix" + neighbours("a", n, len(items), "مقالهٔ"))
     reply(msg, "\n\n".join(parts))
 
 
@@ -809,10 +680,14 @@ def cmd_improve(msg: dict):
 def cmd_status(msg: dict):
     raw = sh("gh", "pr", "list", "--state", "open", "--json", "title,url,headRefName", check=False)
     prs = [p for p in json.loads(raw or "[]") if p["headRefName"].startswith("telegram/")]
-    if not prs:
-        reply(msg, "✅ هیچ درخواستی منتظر تأیید نیست.")
-        return
-    reply(msg, "⏳ منتظر تأیید مدیر:\n\n" + "\n\n".join(f"• {p['title']}\n{p['url']}" for p in prs))
+    open_ = [m for m in SESSIONS.values() if m["chat"] == str(msg["chat"]["id"])]
+    text = ""
+    if open_:
+        text += "📥 در حال ارسال (هنوز /done نخورده):\n" + "\n".join(
+            f"• {m['user_name']}: {session_label(m)} ({lib.fa(m['count'])} مورد)" for m in open_) + "\n\n"
+    if prs:
+        text += "⏳ منتظر تأیید مدیر:\n\n" + "\n\n".join(f"• {p['title']}\n{p['url']}" for p in prs)
+    reply(msg, text.strip() or "✅ هیچ درخواستی منتظر تأیید نیست.")
 
 
 def greet_new_members(msg: dict):
@@ -827,8 +702,12 @@ def announce_merged():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     pr = event["pull_request"]
     page = re.search(r"<!-- page: (\S+) -->", pr.get("body") or "")
-    text = (f"🎉 تأیید و منتشر شد: {pr['title']}\n"
-            f"تا چند دقیقهٔ دیگر روی سایت دیده می‌شود:\n{page.group(1) if page else SITE}")
+    changed = sh("git", "diff", "--name-only", "HEAD^1", "HEAD", check=False).split()
+    if changed and not any(f.startswith(("docs/", "mkdocs.yml")) for f in changed):
+        text = f"📥 به مخزن رسید: {pr['title']}\nمدیر آن را آماده می‌کند؛ بعد از انتشار خبر می‌دهم."
+    else:
+        text = (f"🎉 تأیید و منتشر شد: {pr['title']}\n"
+                f"تا چند دقیقهٔ دیگر روی سایت دیده می‌شود:\n{page.group(1) if page else SITE}")
     if CHAT_ID:
         try:
             tg("sendMessage", chat_id=CHAT_ID, text=text, disable_web_page_preview="true")
@@ -836,12 +715,477 @@ def announce_merged():
             print(f"could not announce: {e}", file=sys.stderr)
 
 
+# ------------------------------------------------------------------ drafts
+# /article and /edit open a "draft": everything the member then sends or
+# forwards is collected, sorted into text, links and files, and committed to
+# a branch telegram/draft-<id> under drafts/<id>/. /done opens one pull
+# request with it for the admin to turn into an article. The branch holds the
+# state, so a draft survives from one run to the next.
+SESSIONS: dict[tuple[str, str], dict] = {}   # (chat id, user id) -> session.json
+PENDING: dict[tuple[str, str], list[dict]] = {}
+URL = re.compile(r"https?://[^\s<>()\[\]«»\"']+[^\s<>()\[\]«»\"'.,;:!?،؛]")
+
+
+def session_key(msg: dict) -> tuple[str, str]:
+    return str(msg["chat"]["id"]), str((msg.get("from") or {}).get("id"))
+
+
+def session_label(meta: dict) -> str:
+    if meta["kind"] == "edit":
+        return f"ویرایش «{meta['target_title']}»"
+    return "دریافت پست‌ها" if meta["kind"] == "import" else "مقالهٔ تازه"
+
+
+def load_sessions():
+    """Find drafts that were started but not finished, in earlier runs too."""
+    out = sh("git", "ls-remote", "--heads", "origin", "refs/heads/telegram/draft-*", check=False)
+    for line in out.splitlines():
+        branch = line.split()[-1].removeprefix("refs/heads/")
+        sh("git", "fetch", "-q", "origin", f"+{branch}:refs/remotes/origin/{branch}", check=False)
+        draft_id = branch.removeprefix("telegram/draft-")
+        raw = sh("git", "show", f"origin/{branch}:drafts/{draft_id}/session.json", check=False)
+        try:
+            meta = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if meta.get("status") == "open":
+            SESSIONS[(meta["chat"], meta["user"])] = meta
+    if SESSIONS:
+        print(f"open drafts: {', '.join(m['id'] for m in SESSIONS.values())}")
+
+
+def checkout_draft(meta: dict):
+    if DRY:
+        return
+    sh("git", "fetch", "-q", "origin", f"+{meta['branch']}:refs/remotes/origin/{meta['branch']}")
+    sh("git", "checkout", "-q", "-f", "-B", meta["branch"], f"origin/{meta['branch']}")
+
+
+def save_draft(meta: dict, message: str):
+    folder = ROOT / meta["folder"]
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "session.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    sh("git", "add", "--", meta["folder"])
+    sh("git", "commit", "-q", "-m", message)
+    sh("git", "push", "-q", "--force", "origin", f"HEAD:refs/heads/{meta['branch']}")  # the bot owns this branch
+
+
+def start_draft(msg: dict, kind: str, slug: str | None = None, quiet: bool = False) -> dict | None:
+    key = session_key(msg)
+    if key in SESSIONS:
+        reply(msg, f"⚠️ شما یک ارسال باز دارید ({session_label(SESSIONS[key])}، "
+                   f"{lib.fa(SESSIONS[key]['count'])} مورد).\nاول آن را تمام کنید: /done\nیا لغوش کنید: /cancel")
+        return None
+    title = ""
+    if kind == "edit":
+        title = next((a["title"] for a in lib.articles() if a["slug"] == slug), slug)
+    draft_id = f"{dt.date.today().isoformat()}-{msg['message_id']}"
+    meta = {"id": draft_id, "kind": kind, "target": slug, "target_title": title,
+            "chat": key[0], "user": key[1], "user_name": sender(msg),
+            "branch": f"telegram/draft-{draft_id}", "folder": f"drafts/{draft_id}",
+            "started": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "status": "open", "count": 0, "files": 0, "links": []}
+    fresh_branch(meta["branch"])
+    folder = ROOT / meta["folder"]
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "content.md").write_text(
+        f"# {'ویرایش: ' + title if kind == 'edit' else 'پست‌های دریافت‌شده از کانال' if kind == 'import' else 'پیش‌نویس مقالهٔ تازه'}\n\n"
+        f"فرستنده: {meta['user_name']} · گروه تلگرام کتابخانه\n", encoding="utf-8")
+    save_draft(meta, f"پیش‌نویس {draft_id}: شروع")
+    SESSIONS[key] = meta
+    if quiet:
+        return meta
+    reply(msg, START_EDIT.format(title=title) if kind == "edit" else START_NEW)
+    src = msg.get("reply_to_message")
+    if src and not (src.get("from") or {}).get("is_bot"):  # /article as a reply: keep that post too
+        PENDING.setdefault(key, []).append(src)
+    return meta
+
+
+def forward_source(msg: dict) -> str:
+    o = msg.get("forward_origin") or {}
+    chat = o.get("chat") or o.get("sender_chat") or msg.get("forward_from_chat") or {}
+    when = o.get("date") or msg.get("forward_date") or msg.get("date")
+    day = lib.fa_date(dt.datetime.fromtimestamp(when, dt.timezone.utc).date().isoformat()) if when else ""
+    if chat:
+        mid = o.get("message_id") or msg.get("forward_from_message_id")
+        link = f" · https://t.me/{chat['username']}/{mid}" if chat.get("username") and mid else ""
+        return f"فوروارد از «{chat.get('title') or chat.get('username')}»، {day}{link}"
+    user = o.get("sender_user") or msg.get("forward_from")
+    if user or o.get("sender_user_name"):
+        name = (user or {}).get("first_name") or o.get("sender_user_name")
+        return f"فوروارد از {name}، {day}"
+    return f"نوشتهٔ {sender(msg)}، {day}"
+
+
+def safe_name(name: str) -> str:
+    name = re.sub(r"[^\w.\-\u200c]+", "-", name).strip("-.")
+    return name[:80] or "file"
+
+
+def add_to_draft(meta: dict, msg: dict) -> list[str]:
+    """Append one message to the draft. Returns notes for the member, if any."""
+    folder = ROOT / meta["folder"]
+    meta["count"] += 1
+    n = meta["count"]
+    notes, lines = [], [f"\n## مورد {lib.fa(n)}\n", f"*{forward_source(msg)}*\n"]
+    text = msg.get("text") or msg.get("caption") or ""
+    ents = msg.get("entities") or msg.get("caption_entities") or []
+    if text:
+        lines.append(entities_to_md(text, ents).strip() + "\n")
+    for url in msg_links(msg):
+        if url not in meta["links"]:
+            meta["links"].append(url)
+
+    def fetch(file_id: str, size: int | None, rel: str, what: str):
+        if size and size > MAX_BYTES:
+            lines.append(f"> ⚠️ {what} بزرگ‌تر از ۲۰ مگابایت است و ربات نمی‌تواند آن را بگیرد؛ دستی اضافه شود.\n")
+            notes.append(f"⚠️ {what} مورد {lib.fa(n)} بزرگ‌تر از ۲۰ مگابایت است؛ آن را جدا برای مدیر بفرستید.")
+            return None
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        download(file_id, folder / rel)
+        meta["files"] += 1
+        return folder / rel
+
+    if msg.get("photo"):
+        best = msg["photo"][-1]
+        rel = f"images/{n:03d}.jpg"
+        if fetch(best["file_id"], best.get("file_size"), rel, "عکس"):
+            lines.append(f"![عکس {lib.fa(n)}]({rel})\n")
+    doc = msg.get("document")
+    if doc:
+        name = safe_name(doc.get("file_name") or "file")
+        rel = f"files/{n:03d}-{name}"
+        got = fetch(doc["file_id"], doc.get("file_size"), rel, "فایل")
+        if got:
+            lines.append(f"📎 فایل: [{doc.get('file_name') or name}]({rel})\n")
+            if name.lower().endswith(".docx") and shutil.which("pandoc"):
+                try:  # the text of a Word file, ready to edit
+                    md_rel = f"{rel[:-5]}.md"
+                    (folder / md_rel).write_text(docx_to_md(got, folder / "files" / "media"), encoding="utf-8")
+                    lines.append(f"   متن فایل: [{md_rel}]({md_rel})\n")
+                except (subprocess.CalledProcessError, OSError) as e:
+                    print(f"pandoc failed on {name}: {e!r}", file=sys.stderr)
+    for kind, what in (("video", "ویدیو"), ("audio", "صدا"), ("voice", "پیام صوتی"), ("animation", "انیمیشن")):
+        media = msg.get(kind)
+        if media:
+            ext = {"video": "mp4", "audio": "mp3", "voice": "ogg", "animation": "mp4"}[kind]
+            rel = f"files/{n:03d}-{kind}.{ext}"
+            if fetch(media["file_id"], media.get("file_size"), rel, what):
+                lines.append(f"🎞 {what}: [{rel}]({rel})\n")
+    if len(lines) == 2:
+        lines.append("*(محتوایی که ربات بشناسد نداشت)*\n")
+    with open(folder / "content.md", "a", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    return notes
+
+
+def msg_links(msg: dict) -> list[str]:
+    text = msg.get("text") or msg.get("caption") or ""
+    ents = msg.get("entities") or msg.get("caption_entities") or []
+    return list(dict.fromkeys([e["url"] for e in ents if e.get("type") == "text_link"] + URL.findall(text)))
+
+
+def title_key(text: str) -> str:
+    text = re.sub(r"[*_`#>\[\]()!؟?:«»\"'.,،؛\-–—]|https?://\S+", "", text)
+    text = text.replace("ۀ", "ه").replace("هٔ", "ه").replace("ه\u200cی ", "ه ").replace("أ", "ا").replace("ٔ", "")
+    return norm(text)[:40]
+
+
+def library_match(text: str) -> dict | None:
+    """The library article a channel post already is, judged by its title."""
+    head = title_key(first_line(text))
+    if len(head) < 6:
+        return None
+    for a in lib.articles():
+        t = title_key(a["title"])
+        if t and (head.startswith(t[:20]) or t.startswith(head[:20])):
+            return a
+    return None
+
+
+def add_post(meta: dict, post: dict, separate: bool) -> str:
+    """Add a channel post read from its link. Returns its title line."""
+    folder = ROOT / meta["folder"]
+    meta["count"] += 1
+    n = meta["count"]
+    title = post_title(post)
+    lines = [f"*از «{post['title']}»، {lib.fa_date(post['date'])} · {post['url']}*\n"]
+    if post["text"]:
+        lines.append(post["text"] + "\n")
+    if post.get("partial"):
+        lines.append("> ⚠️ فقط ابتدای متن از روی لینک خوانده شد (پست عکس یا فایل دارد). "
+                     "برای متن کامل، خود پست باید فوروارد شود.\n")
+    for k, url in enumerate(post["photos"], 1):
+        rel = f"images/{n:03d}-{k}.jpg"
+        try:
+            (folder / "images").mkdir(parents=True, exist_ok=True)
+            if not DRY:
+                cp.download(url, folder / rel)
+            meta["files"] += 1
+            lines.append(f"![عکس {lib.fa(k)}]({'../' if separate else ''}{rel})\n")
+        except OSError as e:
+            lines.append(f"> ⚠️ عکس {lib.fa(k)} دریافت نشد: {url}\n")
+            print(f"photo {url}: {e!r}", file=sys.stderr)
+    for name in post["files"]:
+        lines.append(f"> 📎 فایل «{name}» در این پست هست ولی از راه لینک گرفته نمی‌شود؛ اگر لازم است خود پست را فوروارد کنید.\n")
+    if post["video"]:
+        lines.append("> 🎞 این پست ویدیو دارد؛ اگر لازم است خود پست را فوروارد کنید.\n")
+    for url in URL.findall(post["text"]):
+        if url not in meta["links"]:
+            meta["links"].append(url)
+    if separate:
+        rel = f"posts/{n:03d}-{post['channel']}-{post['id']}.md"
+        (folder / "posts").mkdir(parents=True, exist_ok=True)
+        (folder / rel).write_text(f"# {title}\n\n" + "\n".join(lines), encoding="utf-8")
+        with open(folder / "content.md", "a", encoding="utf-8") as f:
+            f.write(f"\n{lib.fa(n)}. [{title}]({rel}) · {post['url']}\n")
+    else:
+        with open(folder / "content.md", "a", encoding="utf-8") as f:
+            f.write(f"\n## مورد {lib.fa(n)} (پست کانال، از روی لینک)\n\n" + "\n".join(lines))
+    return title
+
+
+def read_posts(links: list[tuple[str, int]]) -> tuple[list[dict], list[str]]:
+    """Posts read from their links, and the links that could not be read."""
+    posts, failed = [], []
+    for channel, mid in links[:60]:
+        try:
+            post = cp.fetch(channel, mid)
+        except OSError as e:
+            print(f"could not read {channel}/{mid}: {e!r}", file=sys.stderr)
+            post = None
+        if post:
+            posts.append(post)
+        else:
+            failed.append(f"https://t.me/{channel}/{mid}")
+        time.sleep(0.3)
+    return posts, failed + [f"https://t.me/{c}/{m}" for c, m in links[60:]]
+
+
+PARTIAL_HELP = ("تلگرام متن کامل پست‌هایی را که عکس یا فایل دارند بیرون از برنامه نشان نمی‌دهد؛ "
+                "از روی لینک فقط ابتدای متنشان خوانده می‌شود. برای آوردن متن کامل: /article بزنید، "
+                "همین پست‌ها را از کانال فوروارد کنید (چند پست را می‌شود با هم انتخاب و یک‌جا فوروارد کرد) و در آخر /done.")
+
+
+def post_title(post: dict) -> str:
+    return re.sub(r"[*_`#>]", "", first_line(post["text"])).strip()[:80] or post["url"]
+
+
+def write_links(meta: dict):
+    tg_links = [u for u in meta["links"] if re.match(r"https?://(t\.me|telegram\.me)/", u)]
+    other = [u for u in meta["links"] if u not in tg_links]
+    parts = ["# لینک‌ها و منابع\n", "همهٔ لینک‌هایی که در پیام‌ها بود، جدا از متن.\n"]
+    if other:
+        parts.append("## منابع و لینک‌های بیرونی\n\n" + "\n".join(f"- <{u}>" for u in other) + "\n")
+    if tg_links:
+        parts.append("## لینک‌های تلگرام\n\n" + "\n".join(f"- <{u}>" for u in tg_links) + "\n")
+    (ROOT / meta["folder"] / "links.md").write_text("\n".join(parts), encoding="utf-8")
+
+
+def react(msg: dict, emoji: str = "👍"):
+    try:
+        tg("setMessageReaction", chat_id=msg["chat"]["id"], message_id=msg["message_id"],
+           reaction=json.dumps([{"type": "emoji", "emoji": emoji}]))
+    except (TelegramError, OSError) as e:
+        print(f"could not react: {e}", file=sys.stderr)
+
+
+def flush(key: tuple[str, str]):
+    """Commit the messages collected for one draft since the last flush."""
+    msgs = PENDING.pop(key, [])
+    meta = SESSIONS.get(key)
+    if not msgs or not meta:
+        return
+    try:
+        checkout_draft(meta)
+        notes = []
+        for m in msgs:
+            notes += add_to_draft(meta, m)
+            links = [] if (m.get("forward_origin") or m.get("forward_date")) else cp.post_links(" ".join(msg_links(m)))
+            if links:  # the member pasted post links: read those posts too
+                posts, failed = read_posts(links)
+                for post in posts:
+                    add_post(meta, post, separate=False)
+                full = [x for x in posts if not x.get("partial")]
+                part = [x for x in posts if x.get("partial")]
+                if full:
+                    notes += [f"🔗 {lib.fa(len(full))} پست از روی لینک‌ها کامل خوانده و اضافه شد."]
+                if part:
+                    notes += ["📥 از این پست‌ها فقط ابتدای متن خوانده شد؛ برای متن کامل، خودشان را همین حالا فوروارد کنید:\n" +
+                              "\n".join(f"• {post_title(x)}\n  {x['url']}" for x in part)]
+                if failed:
+                    notes += ["⚠️ این پست‌ها خوانده نشدند (شاید خصوصی یا پاک‌شده‌اند):\n" + "\n".join(failed)]
+        write_links(meta)
+        save_draft(meta, f"پیش‌نویس {meta['id']}: {len(msgs)} مورد تازه")
+        for m in msgs:
+            react(m)
+        if notes:
+            reply(msgs[-1], "\n".join(notes))
+    except Exception as e:
+        print(f"could not save to draft {meta['id']}: {e!r}", file=sys.stderr)
+        meta["count"] -= len(msgs)  # the commit did not happen
+        reply(msgs[-1], "❌ این موردها ذخیره نشدند. لطفاً چند دقیقه بعد دوباره بفرستید یا فوروارد کنید.")
+    finally:
+        sync_main(force=True)
+
+
+def flush_all():
+    for key in list(PENDING):
+        flush(key)
+
+
+def finish_draft(msg: dict, extra: str = ""):
+    key = session_key(msg)
+    meta = SESSIONS.get(key)
+    if not meta:
+        reply(msg, "⚠️ ارسال بازی ندارید. برای شروع: /article یا /edit")
+        return
+    if meta["count"] == 0:
+        reply(msg, "⚠️ هنوز چیزی نفرستاده‌اید. مطالب را بفرستید یا فوروارد کنید و بعد /done بزنید.\nمنصرف شدید؟ /cancel")
+        return
+    checkout_draft(meta)
+    meta["status"] = "done"
+    meta["finished"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    write_links(meta)
+    folder = ROOT / meta["folder"]
+    first = ""
+    content = (folder / "content.md").read_text(encoding="utf-8") if folder.exists() else ""
+    for line in content.split("\n")[3:]:
+        line = re.sub(r"[*_#>`\[\]]", "", line).strip()
+        if line and not line.startswith(("مورد", "فوروارد", "نوشتهٔ", "!", "📎", "عکس")):
+            first = line[:60]
+            break
+    if meta["kind"] == "import":
+        title = f"دریافت {lib.fa(meta['count'])} پست از کانال"
+        page = SITE
+        task = ("هر پست در پوشهٔ `posts/` یک مقالهٔ جداست (فهرستش در `content.md`). از هرکدام یک مقاله در "
+                "`docs/articles/<نام-انگلیسی-کوتاه>/index.md` بسازید (راهنما: CONTRIBUTING.md).")
+    elif meta["kind"] == "edit":
+        title = f"ویرایش «{meta['target_title']}» از تلگرام"
+        page = f"{SITE}/articles/{meta['target']}/"
+        task = (f"مطالب زیر را روی مقالهٔ `docs/articles/{meta['target']}/index.md` اعمال کنید "
+                f"({page}).")
+    else:
+        title = f"پیش‌نویس مقالهٔ تازه: {first or meta['id']}"
+        page = SITE
+        task = "از مطالب زیر یک مقاله در `docs/articles/<نام-انگلیسی-کوتاه>/index.md` بسازید (راهنما: CONTRIBUTING.md)."
+    readme = (f"# {title}\n\n"
+              f"- فرستنده: {meta['user_name']}\n- شروع: {meta['started']}\n- پایان: {meta['finished']}\n"
+              f"- {lib.fa(meta['count'])} مورد، {lib.fa(meta['files'])} فایل، {lib.fa(len(meta['links']))} لینک\n\n"
+              f"## کار باقی‌مانده\n\n{task}\n\n"
+              "## فایل‌های این پوشه\n\n"
+              "- `content.md`: همهٔ پیام‌ها به ترتیب، با منبع هرکدام (کانال، تاریخ، لینک پست)\n"
+              "- `posts/`: (اگر هست) هر پستی که از روی لینکش خوانده شد، جدا\n"
+              "- `links.md`: همهٔ لینک‌ها و منابع، جدا از متن\n"
+              "- `images/`: عکس‌ها · `files/`: فایل‌ها (متن فایل‌های Word کنارشان با پسوند .md)\n\n"
+              "وقتی مقاله آماده شد، این پوشه را پاک کنید.\n")
+    (folder / "README.md").write_text(readme, encoding="utf-8")
+    save_draft(meta, f"پیش‌نویس {meta['id']}: پایان")
+    body = (f"از گروه تلگرام، ارسال‌شده توسط **{meta['user_name']}**: "
+            f"{lib.fa(meta['count'])} مورد، {lib.fa(meta['files'])} فایل، {lib.fa(len(meta['links']))} لینک.\n\n"
+            f"**کار باقی‌مانده:** {task}\n\n"
+            f"همه چیز در پوشهٔ `{meta['folder']}/` است: `content.md` (متن‌ها به ترتیب)، `links.md` (لینک‌ها)، "
+            "`images/` و `files/`.\n\n"
+            "**پیش از merge:**\n- [ ] مقاله ساخته یا ویرایش شد و در سایت درست دیده می‌شود.\n"
+            f"- [ ] پوشهٔ `{meta['folder']}/` پاک شد.\n\n"
+            f"<!-- page: {page} -->\n---\n_ساخته‌شده خودکار توسط {BOT}_")
+    url = sh("gh", "pr", "create", "--base", "main", "--head", meta["branch"], "--title", title, "--body", body) \
+        or "(dry run)"
+    del SESSIONS[key]
+    reply(msg, f"✅ ثبت شد: {lib.fa(meta['count'])} مورد، {lib.fa(meta['files'])} فایل، "
+               f"{lib.fa(len(meta['links']))} لینک.{extra}\nمنتظر تأیید و آماده‌سازی مدیر است:\n{url}\n\n"
+               "بعد از انتشار، خبرش را همین‌جا می‌دهم.")
+
+
+def cancel_draft(msg: dict):
+    key = session_key(msg)
+    meta = SESSIONS.pop(key, None)
+    PENDING.pop(key, None)
+    if not meta:
+        reply(msg, "ارسال بازی ندارید.")
+        return
+    sh("git", "push", "-q", "origin", "--delete", meta["branch"], check=False)
+    reply(msg, f"✖️ {session_label(meta)} لغو شد و {lib.fa(meta['count'])} موردِ فرستاده‌شده کنار گذاشته شد.")
+
+
+LINK_MESSAGES: dict[str, dict] = {}  # message id -> a member's message full of post links
+
+
+def cmd_fetch(msg: dict, arg: str):
+    """Read the channel posts a message links to; bring the new ones in one pull request."""
+    src = LINK_MESSAGES.get(arg.strip()) if arg.strip().isdigit() else None
+    src = src or msg.get("reply_to_message") or {}
+    links = cp.post_links(" ".join(msg_links(src) + [arg]))
+    if not links:
+        reply(msg, "⚠️ لینک پستی پیدا نکردم. روی پیامی که لینک پست‌های کانال را دارد Reply بزنید و /fetch بفرستید.")
+        return
+    reply(msg, f"⏳ {lib.fa(len(links))} پست را می‌خوانم؛ چند دقیقه طول می‌کشد…")
+    posts, failed = read_posts(links)
+    sources = {a["source"]: a for a in lib.articles() if a.get("source")}
+    known, full, part = [], [], []
+    for post in posts:
+        a = sources.get(post["url"]) or library_match(post["text"])
+        if a:
+            known.append((post, a))
+        else:
+            (part if post.get("partial") else full).append(post)
+    summary = f"📚 {lib.fa(len(posts))} پست خوانده شد."
+    if known:
+        summary += f"\n\n✅ از قبل در کتابخانه هستند ({lib.fa(len(known))}):\n" + "\n".join(
+            f"• {a['title']}  /a{a['n']}" for _, a in known)
+    if part:
+        summary += (f"\n\n📥 تازه‌اند ولی فقط ابتدایشان خوانده شد ({lib.fa(len(part))}):\n" +
+                    "\n".join(f"• {post_title(x)}\n  {x['url']}" for x in part) + "\n\n" + PARTIAL_HELP)
+    if failed:
+        summary += "\n\n⚠️ خوانده نشدند (شاید خصوصی یا پاک‌شده‌اند):\n" + "\n".join(failed)
+    if not full:
+        reply(msg, summary)
+        return
+    meta = start_draft(msg, "import", quiet=True)
+    if not meta:
+        return
+    checkout_draft(meta)
+    for post in full:
+        add_post(meta, post, separate=True)
+    write_links(meta)
+    save_draft(meta, f"پیش‌نویس {meta['id']}: {len(full)} پست از کانال")
+    reply(msg, summary)
+    finish_draft(msg, extra=f"\n🆕 {lib.fa(len(full))} پست تازه با متن کامل برای مدیر فرستاده شد.")
+
+
+def maybe_offer_fetch(msg: dict):
+    """A member posted several post links outside a draft: offer to bring them."""
+    links = cp.post_links(" ".join(msg_links(msg)))
+    if len(links) < 2 or msg.get("forward_origin") or msg.get("forward_date"):
+        return
+    LINK_MESSAGES[str(msg["message_id"])] = msg
+    reply(msg, f"🔗 {lib.fa(len(links))} لینک پست کانال دیدم.\n"
+               "بخوانمشان، ببینم کدام‌ها در کتابخانه هست و تازه‌ها را برای مدیر بفرستم؟ روی این بزنید:\n"
+               f"/fetch_{msg['message_id']}")
+
+
+def cmd_edit(msg: dict, arg: str):
+    items = lib.articles()
+    key = arg.strip()
+    if not key:
+        lines = [f"{lib.fa(a['n'])}. {a['title']}\n    /edit{a['n']}" for a in reversed(items)]
+        reply(msg, "✏️ کدام مقاله را می‌خواهید ویرایش کنید؟ روی /edit… کنارش بزنید:\n\n" + "\n\n".join(lines))
+        return
+    a = next((x for x in items if str(x["n"]) == key.translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹", "0123456789"))), None)
+    slug = a["slug"] if a else find_article(key, msg)
+    if slug:
+        start_draft(msg, "edit", slug)
+
+
 # ------------------------------------------------------------------ main loop
 def parse_command(text: str) -> tuple[str, str] | None:
     t = text.strip()
     m = re.match(r"^/(\w+)(?:@\w+)?[ \t]*(.*)", t, re.S)
     if m:
-        return m.group(1).lower(), m.group(2)
+        cmd, arg = m.group(1).lower(), m.group(2)
+        numbered = re.fullmatch(r"(edit|fetch)_?(\d{1,12})", cmd)
+        return (numbered.group(1), numbered.group(2)) if numbered else (cmd, arg)
     m = re.match(r"^#([\w\u200c]+)[ \t]*(.*)", t, re.S)
     if m and m.group(1) in KEYWORDS:
         return KEYWORDS[m.group(1)], m.group(2)
@@ -859,8 +1203,6 @@ def prompt_answer(msg: dict, text: str) -> tuple[str, str] | None:
     src = msg.get("reply_to_message") or {}
     if (src.get("from") or {}).get("is_bot"):
         head = first_line(src.get("text"))
-        if head == first_line(ARTICLE_PROMPT):
-            return "article_here", ""
         if head == first_line(FIX_PROMPT):
             return "fix", text
         if head == first_line(SUGGEST_PROMPT):
@@ -876,28 +1218,34 @@ def without_reply(msg: dict) -> dict:
     return {k: v for k, v in msg.items() if k != "reply_to_message"}
 
 
-def cmd_article_or_prompt(msg: dict, arg: str):
-    if msg.get("reply_to_message") or arg.strip() or msg.get("photo") or msg.get("document"):
-        cmd_article(msg)
-    else:  # a bare /article: ask for the article
-        reply(msg, ARTICLE_PROMPT)
-
-
 def handle(msg: dict):
     if msg.get("new_chat_members"):
         if str(msg["chat"]["id"]) == CHAT_ID:
             greet_new_members(msg)
         return
     text = msg.get("text") or msg.get("caption") or ""
-    parsed = parse_command(text) or prompt_answer(msg, text)
+    key = session_key(msg)
+    parsed = parse_command(text)
+    if key in SESSIONS and not (parsed and parsed[0] in ("done", "cancel", "end", "status", "help", "id")):
+        # inside a draft everything the member sends is material, even a /command
+        # forwarded from the channel
+        answers_prompt = bool(prompt_answer(msg, text)) and (msg.get("reply_to_message") or {}).get("from", {}).get("is_bot")
+        if msg.get("forward_origin") or msg.get("forward_date") or not (parsed or answers_prompt):
+            PENDING.setdefault(key, []).append(msg)
+            return
+    if key in PENDING:  # /done etc. come after what was sent before them
+        flush(key)
+    parsed = parsed or prompt_answer(msg, text)
     if not parsed:
+        if str(msg["chat"]["id"]) == CHAT_ID:
+            maybe_offer_fetch(msg)
         return
     cmd, arg = parsed
     if cmd == "id":
         reply(msg, f"شناسهٔ این گفت‌وگو: {msg['chat']['id']}\nشناسهٔ شما: {(msg.get('from') or {}).get('id')}")
         return
     simple = {"hello": GREETING, "start": GREETING, "help": HELP.format(site=SITE),
-              "guide_article": GUIDE_ARTICLE, "guide_fix": GUIDE_FIX}
+              "guide_article": GUIDE_ARTICLE, "guide_edit": GUIDE_EDIT, "guide_fetch": GUIDE_FETCH, "guide_fix": GUIDE_FIX}
     if cmd in simple:
         reply(msg, simple[cmd])
         return
@@ -911,15 +1259,18 @@ def handle(msg: dict):
         read[cmd] = (lambda: cmd_article_info(msg, n)) if numbered.group(1) == "a" else (lambda: cmd_chapter_info(msg, n))
     if cmd in read:
         try:
+            sync_main()
             read[cmd]()
         except Exception as e:
             print(f"error on message {msg.get('message_id')}: {e!r}", file=sys.stderr)
             reply(msg, "❌ متأسفانه در آماده کردن این جواب خطایی پیش آمد. مدیر سایت در جریان قرار گرفت.")
         return
-    actions = {"article": lambda: cmd_article_or_prompt(msg, arg),
-               "article_here": lambda: cmd_article(without_reply(msg)),
+    actions = {"article": lambda: start_draft(msg, "new"), "new": lambda: start_draft(msg, "new"),
+               "edit": lambda: cmd_edit(msg, arg),
+               "done": lambda: finish_draft(msg), "end": lambda: finish_draft(msg),
+               "cancel": lambda: cancel_draft(msg),
+               "fetch": lambda: cmd_fetch(msg, arg),
                "suggest_here": lambda: cmd_suggest(without_reply(msg), arg),
-               "update": lambda: cmd_update(msg, arg),
                "fix": lambda: cmd_fix(msg, arg), "suggest": lambda: cmd_suggest(msg, arg),
                "status": lambda: cmd_status(msg)}
     if cmd not in actions:
@@ -938,8 +1289,16 @@ def handle(msg: dict):
         reply(msg, "❌ متأسفانه در ثبت این پیام خطایی پیش آمد. مدیر سایت در جریان قرار گرفت؛ "
                    "اگر عجله دارید، کمی بعد دوباره امتحان کنید.")
     finally:
-        sh("git", "checkout", "-q", "-f", "main", check=False)
-        sh("git", "clean", "-fdq", "docs", check=False)
+        sync_main(force=True)
+
+
+def start_next_run():
+    """Keep the bot on: the next run starts when this one ends."""
+    if DRY or not ALWAYS_ON or "GITHUB_ACTIONS" not in os.environ:
+        return
+    out = subprocess.run(["gh", "api", "-X", "POST", f"repos/{REPO}/actions/workflows/telegram.yml/dispatches",
+                          "-f", "ref=main"], cwd=ROOT, capture_output=True, text=True)
+    print("next run requested" if out.returncode == 0 else f"could not start the next run: {out.stderr}")
 
 
 def main():
@@ -951,26 +1310,39 @@ def main():
     if not DRY:
         sh("git", "config", "user.name", "telegram-bridge[bot]")
         sh("git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
-        sh("git", "fetch", "-q", "origin", "main")
+        sync_main(force=True)
+        load_sessions()
         try:
             tg("setMyCommands", commands=json.dumps(
                 [{"command": c, "description": d} for c, d in COMMANDS], ensure_ascii=False))
         except (TelegramError, OSError) as e:
             print(f"could not set the command menu: {e}", file=sys.stderr)
-    # Answer what came in since the last run. If someone is talking to the bot,
-    # stay and keep listening (long polling) so the conversation flows without
-    # waiting for the next scheduled run; leave after LISTEN quiet seconds.
+    try:
+        listen()
+    finally:
+        start_next_run()
+
+
+def listen():
+    """Answer what came in since the last run, then keep listening (long polling)."""
     start, active, offset, total = time.monotonic(), None, None, 0
+    end = start + RUN_MINUTES * 60
     while True:
         if DRY:
             updates = json.loads(Path(os.environ["UPDATES_FILE"]).read_text(encoding="utf-8"))
         else:
-            wait = 0 if active is None else max(1, int(min(50, LISTEN - (time.monotonic() - active))))
+            if ALWAYS_ON:
+                wait = int(min(50, end - time.monotonic()))
+            else:
+                wait = 0 if active is None else int(min(50, LISTEN - (time.monotonic() - active)))
             try:
-                updates = tg("getUpdates", offset=offset, timeout=wait,
+                updates = tg("getUpdates", offset=offset, timeout=max(wait, 1),
                              allowed_updates=json.dumps(["message"]))["result"]
             except (TelegramError, OSError) as e:
                 print(f"getUpdates failed: {e!r}", file=sys.stderr)
+                if ALWAYS_ON and time.monotonic() < end - 60:
+                    time.sleep(10)
+                    continue
                 break
         for upd in updates:
             offset = upd["update_id"] + 1
@@ -985,13 +1357,17 @@ def main():
                 handle(msg)
             except Exception as e:  # one bad message must not block the queue
                 print(f"error on update {upd['update_id']}: {e!r}", file=sys.stderr)
+        flush_all()  # one commit per draft for the whole batch
         total += len(updates)
         if updates:
             active = time.monotonic()
-        if DRY or active is None:
+        if DRY:
             break
         now = time.monotonic()
-        if now - active >= LISTEN or now - start >= MAX_RUN:
+        if ALWAYS_ON:
+            if now >= end - 5:
+                break
+        elif active is None or now - active >= LISTEN or now - start >= 25 * 60:
             break
     if offset is not None and not DRY:
         try:

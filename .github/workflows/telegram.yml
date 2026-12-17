@@ -3,14 +3,19 @@ name: Telegram bridge
 # Turns messages in the library's Telegram group into pull requests and issues,
 # and tells the group when one of those pull requests is merged.
 # Setup: see CONTRIBUTING.md ("پل تلگرام").
+# Each run listens for about an hour and then starts the next one itself
+# (GitHub's schedule alone is too unreliable for a chat bot); the schedule
+# only restarts the bot if that chain ever breaks. Set the repository
+# variable TELEGRAM_ALWAYS_ON to false to listen only every 10 minutes.
 on:
   schedule:
-    - cron: "*/10 * * * *"   # every 10 minutes (GitHub may delay scheduled runs)
+    - cron: "*/10 * * * *"
   workflow_dispatch:
   pull_request:
     types: [closed]
 
 permissions:
+  actions: write          # to start the next run
   contents: write
   pull-requests: write
   issues: write
@@ -23,7 +28,7 @@ jobs:
   bridge:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.TELEGRAM_CHAT_ID != '')
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,6 +40,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
           TELEGRAM_ALLOWED_USERS: ${{ vars.TELEGRAM_ALLOWED_USERS }}
+          TELEGRAM_ALWAYS_ON: ${{ vars.TELEGRAM_ALWAYS_ON }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 .github/scripts/telegram_bridge.py
 
@@ -47,6 +53,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2   # to see what the merge changed
       - name: Announce in the Telegram group
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
