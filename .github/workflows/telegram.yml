@@ -1,0 +1,36 @@
+name: Telegram bridge
+
+# Turns commands in the library's Telegram group into pull requests and issues.
+# Setup: see CONTRIBUTING.md ("پل تلگرام").
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # every 10 minutes (GitHub may delay scheduled runs)
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: telegram-bridge
+  cancel-in-progress: false
+
+jobs:
+  bridge:
+    if: github.event_name == 'workflow_dispatch' || vars.TELEGRAM_CHAT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install pandoc (for Word files)
+        run: sudo apt-get install -y -qq pandoc >/dev/null
+      - name: Process new Telegram messages
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ALLOWED_USERS: ${{ vars.TELEGRAM_ALLOWED_USERS }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/telegram_bridge.py
