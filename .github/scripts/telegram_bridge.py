@@ -119,11 +119,12 @@ START_NEW = """📥 ارسال مقالهٔ تازه شروع شد.
 زیر هر مورد که دریافت شد 👍 می‌گذارم.
 
 📚 چند مقاله دارید؟ همه را در همین ارسال بفرستید: پست‌های مقالهٔ اول را فوروارد کنید، /next بزنید، پست‌های مقالهٔ دوم، /next، و همین‌طور تا آخر.
+(یا همه را یک‌جا فوروارد کنید و بعد روی اولین پست هر مقاله Reply بزنید و /next بفرستید.)
 
 ✅ همه تمام شد؟ /done (فقط یک بار، در آخر)
 ✖️ منصرف شدید؟ /cancel"""
 
-NEXT_ARTICLE = """📄 مقالهٔ {n} شروع شد؛ مقالهٔ قبلی ({items} مورد) ذخیره شد.
+NEXT_ARTICLE = """📄 مقالهٔ {n} شروع شد؛ مقالهٔ قبلی ذخیره شد.
 پست‌های این مقاله را فوروارد کنید.
 
 ➡️ مقالهٔ بعدی: /next
@@ -161,9 +162,18 @@ GUIDE_ARTICLE = """➕ راهنمای ارسال مقالهٔ تازه
    • می‌توانید چند پست را در کانال با هم انتخاب کنید و یک‌جا فوروارد کنید.
 ۳. وقتی تمام شد روی /done بزنید.
 
-📚 چند مقاله با هم (مثلاً ۱۰ مقاله که هرکدام ۳ یا ۴ پست است):
+📚 چند مقاله با هم (مثلاً ۱۰ مقاله که هرکدام ۳ یا ۴ پست است)، به یکی از این دو روش:
+
+روش ۱، پشت سر هم:
 /article ← پست‌های مقالهٔ ۱ ← /next ← پست‌های مقالهٔ ۲ ← /next ← … ← /done
-فقط یک بار /article در اول و یک بار /done در آخر. ربات هر مقاله را جدا نگه می‌دارد.
+
+روش ۲، اول همه را فوروارد کنید، بعد علامت بزنید:
+۱. همهٔ پست‌ها را یک‌جا فوروارد کنید.
+۲. روی اولین پست مقالهٔ ۱ Reply بزنید و /article بفرستید.
+۳. روی اولین پست هر مقالهٔ بعدی Reply بزنید و /next بفرستید (زیرش ✍ می‌گذارم).
+۴. در آخر /done.
+
+ربات هر مقاله را جدا نگه می‌دارد.
 
 همه با هم یک «پیش‌نویس» می‌شوند و برای مدیر فرستاده می‌شوند. مدیر آن را مرتب می‌کند و بعد از انتشار، خبرش را همین‌جا می‌دهم.
 
@@ -857,6 +867,9 @@ def cmd_pin(msg: dict):
 # state, so a draft survives from one run to the next.
 SESSIONS: dict[tuple[str, str], dict] = {}   # (chat id, user id) -> session.json
 PENDING: dict[tuple[str, str], list[dict]] = {}
+# what each member sent outside a draft in this run: /article as a reply to
+# one of these takes it and everything the member sent after it
+RECENT: dict[tuple[str, str], list[dict]] = {}
 URL = re.compile(r"https?://[^\s<>()\[\]«»\"']+[^\s<>()\[\]«»\"'.,;:!?،؛]")
 
 
@@ -906,7 +919,7 @@ def save_draft(meta: dict, message: str):
 
 def start_draft(msg: dict, kind: str, slug: str | None = None, quiet: bool = False) -> dict | None:
     key = session_key(msg)
-    if key in SESSIONS and kind == "new" and SESSIONS[key]["kind"] == "new":
+    if key in SESSIONS and kind == "new" and SESSIONS[key]["kind"] in ("new", "import"):
         next_article(msg)  # /article again: the next of several articles
         return None
     if key in SESSIONS:
@@ -922,47 +935,90 @@ def start_draft(msg: dict, kind: str, slug: str | None = None, quiet: bool = Fal
             "branch": f"telegram/draft-{draft_id}", "folder": f"drafts/{draft_id}",
             "started": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
             "status": "open", "count": 0, "files": 0, "links": [],
-            "articles": [{"n": 1, "first": 1}] if kind == "new" else []}
+            "items": {}, "starts": []}
     fresh_branch(meta["branch"])
     folder = ROOT / meta["folder"]
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "content.md").write_text(
         f"# {'ویرایش: ' + title if kind == 'edit' else 'پست‌های دریافت‌شده از کانال' if kind == 'import' else 'پیش‌نویس مقالهٔ تازه'}\n\n"
-        f"فرستنده: {meta['user_name']} · گروه تلگرام کتابخانه\n"
-        + ("\n# 📄 مقالهٔ ۱\n" if kind == "new" else ""), encoding="utf-8")
+        f"فرستنده: {meta['user_name']} · گروه تلگرام کتابخانه\n", encoding="utf-8")
     save_draft(meta, f"پیش‌نویس {draft_id}: شروع")
     SESSIONS[key] = meta
     if quiet:
         return meta
-    reply(msg, START_EDIT.format(title=title) if kind == "edit" else START_NEW)
     src = msg.get("reply_to_message")
-    if src and not (src.get("from") or {}).get("is_bot"):  # /article as a reply: keep that post too
-        PENDING.setdefault(key, []).append(src)
+    taken = []
+    if src and not (src.get("from") or {}).get("is_bot"):
+        # /article as a reply: that post, and what the member forwarded after it
+        recent = RECENT.pop(key, [])
+        later = [m for m in recent if m["message_id"] > src["message_id"]]
+        taken = [src] + later
+        PENDING.setdefault(key, []).extend(taken)
+    text = START_EDIT.format(title=title) if kind == "edit" else START_NEW
+    if len(taken) > 1:
+        text = (f"📥 ارسال شروع شد و {lib.fa(len(taken))} پیامی را که از این پست به بعد فرستاده بودید برداشتم.\n\n"
+                "📚 چند مقاله است؟ روی اولین پست هر مقالهٔ بعدی Reply بزنید و /next بفرستید.\n"
+                "پست دیگری هم مانده؟ همین حالا فوروارد کنید.\n\n✅ همه تمام شد؟ /done\n✖️ منصرف شدید؟ /cancel")
+    reply(msg, text)
     return meta
 
 
 def next_article(msg: dict):
-    """In a draft of new articles: what comes next belongs to another article."""
-    meta = SESSIONS.get(session_key(msg))
+    """A new article starts here: at the post /next replies to, else at what comes next."""
+    key = session_key(msg)
+    meta = SESSIONS.get(key)
+    src = msg.get("reply_to_message")
+    if src and (src.get("from") or {}).get("is_bot"):
+        src = None
     if not meta:
+        if src:  # forwarded first, marked after: /next on the first post starts the draft too
+            start_draft(msg, "new")
+            return
         reply(msg, "⚠️ ارسال بازی ندارید. برای شروع: /article")
         return
-    if meta["kind"] != "new":
+    if meta["kind"] == "edit":
         reply(msg, f"⚠️ /next فقط در ارسال مقالهٔ تازه است؛ الان {session_label(meta)} باز است.\n"
                    "تمامش کنید: /done · لغو: /cancel")
         return
-    parts = meta.setdefault("articles", [{"n": 1, "first": 1}])
-    items = meta["count"] - parts[-1]["first"] + 1
-    if items <= 0:
-        reply(msg, f"⚠️ برای مقالهٔ {lib.fa(parts[-1]['n'])} هنوز چیزی نفرستاده‌اید؛ پست‌هایش را فوروارد کنید.")
+    starts = set(meta.setdefault("starts", []))
+    if src:
+        n = meta.setdefault("items", {}).get(str(src["message_id"]))
+        if not n:
+            reply(msg, "⚠️ این پیام در ارسال شما نیست. روی اولین پستِ همان مقاله که در این ارسال فرستاده‌اید Reply بزنید.")
+            return
+    else:
+        n = meta["count"] + 1
+        if n in starts or meta["count"] == 0:
+            reply(msg, "⚠️ برای این مقاله هنوز چیزی نفرستاده‌اید؛ پست‌هایش را فوروارد کنید.")
+            return
+    if n == 1 or n in starts:
+        reply(msg, "✔️ از این پست، از قبل یک مقالهٔ جدا شروع می‌شود.")
         return
+    starts.add(n)
+    meta["starts"] = sorted(starts)
     checkout_draft(meta)
-    n = parts[-1]["n"] + 1
-    parts.append({"n": n, "first": meta["count"] + 1})
-    with open(ROOT / meta["folder"] / "content.md", "a", encoding="utf-8") as f:
-        f.write(f"\n\n---\n\n# 📄 مقالهٔ {lib.fa(n)}\n")
-    save_draft(meta, f"پیش‌نویس {meta['id']}: مقالهٔ {n}")
-    reply(msg, NEXT_ARTICLE.format(n=lib.fa(n), items=lib.fa(items)))
+    save_draft(meta, f"پیش‌نویس {meta['id']}: مرز مقاله در مورد {n}")
+    k = 1 + sum(1 for x in meta["starts"] if x <= n)
+    if src:
+        react(src, "✍")
+        reply(msg, f"📄 از این پست، مقالهٔ {lib.fa(k)} شروع می‌شود. "
+                   f"تا حالا {lib.fa(1 + len(meta['starts']))} مقاله.\n\n✅ همه تمام شد؟ /done")
+    else:
+        reply(msg, NEXT_ARTICLE.format(n=lib.fa(k)))
+
+
+def mark_articles(meta: dict) -> int:
+    """Put a heading «📄 مقالهٔ k» before the first item of each article. Returns how many articles."""
+    starts = sorted({1} | {x for x in meta.get("starts") or [] if x <= meta["count"]})
+    if len(starts) < 2:
+        return 1
+    path = ROOT / meta["folder"] / "content.md"
+    text = path.read_text(encoding="utf-8")
+    for k, n in reversed(list(enumerate(starts, 1))):
+        head = f"\n## مورد {lib.fa(n)}\n"
+        text = text.replace(head, f"\n\n---\n\n# 📄 مقالهٔ {lib.fa(k)}\n{head}", 1)
+    path.write_text(text, encoding="utf-8")
+    return len(starts)
 
 
 def forward_source(msg: dict) -> str:
@@ -995,6 +1051,7 @@ def add_to_draft(meta: dict, msg: dict) -> list[str]:
     folder = ROOT / meta["folder"]
     meta["count"] += 1
     n = meta["count"]
+    meta.setdefault("items", {})[str(msg["message_id"])] = n
     notes, lines = [], [f"\n## مورد {lib.fa(n)}\n", f"*{forward_source(msg)}*\n"]
     text = msg.get("text") or msg.get("caption") or ""
     ents = msg.get("entities") or msg.get("caption_entities") or []
@@ -1235,6 +1292,7 @@ def finish_draft(msg: dict, extra: str = ""):
         reply(msg, "⚠️ هنوز چیزی نفرستاده‌اید. مطالب را بفرستید یا فوروارد کنید و بعد /done بزنید.\nمنصرف شدید؟ /cancel")
         return
     checkout_draft(meta)
+    many = mark_articles(meta) if meta["kind"] == "new" else 1
     meta["status"] = "done"
     meta["finished"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     write_links(meta)
@@ -1256,8 +1314,7 @@ def finish_draft(msg: dict, extra: str = ""):
         page = f"{SITE}/articles/{meta['target']}/"
         task = (f"مطالب زیر را روی مقالهٔ `docs/articles/{meta['target']}/index.md` اعمال کنید "
                 f"({page}).")
-    elif len(meta.get("articles") or []) > 1:
-        many = len(meta["articles"])
+    elif many > 1:
         title = f"پیش‌نویس {lib.fa(many)} مقالهٔ تازه: {first or meta['id']}…"
         page = SITE
         task = (f"`content.md` {lib.fa(many)} بخش «📄 مقالهٔ N» دارد؛ هر بخش یک مقالهٔ جداست. از هرکدام یک مقاله در "
@@ -1289,7 +1346,6 @@ def finish_draft(msg: dict, extra: str = ""):
     url = sh("gh", "pr", "create", "--base", "main", "--head", meta["branch"], "--title", title, "--body", body) \
         or "(dry run)"
     del SESSIONS[key]
-    many = len(meta.get("articles") or [])
     if many > 1:
         extra = f"\n📚 {lib.fa(many)} مقاله، هرکدام جدا." + extra
     reply(msg, f"✅ ثبت شد: {lib.fa(meta['count'])} مورد، {lib.fa(meta['files'])} فایل، "
@@ -1436,6 +1492,9 @@ def handle(msg: dict):
         flush(key)
     parsed = parsed or prompt_answer(msg, text)
     if not parsed:
+        recent = RECENT.setdefault(key, [])
+        recent.append(msg)
+        del recent[:-300]
         if str(msg["chat"]["id"]) == CHAT_ID:
             maybe_offer_fetch(msg)
         return
