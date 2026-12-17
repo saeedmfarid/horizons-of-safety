@@ -821,8 +821,12 @@ def forward_source(msg: dict) -> str:
 
 
 def safe_name(name: str) -> str:
-    name = re.sub(r"[^\w.\-\u200c]+", "-", name).strip("-.")
-    return name[:80] or "file"
+    stem, dot, ext = name.rpartition(".")
+    if not dot:
+        stem, ext = name, ""
+    stem = re.sub(r"[^\w\-\u200c]+", "-", stem).strip("-")[:70] or "file"
+    ext = re.sub(r"[^\w]+", "", ext)[:8]
+    return f"{stem}.{ext}" if ext else stem
 
 
 def add_to_draft(meta: dict, msg: dict) -> list[str]:
@@ -892,6 +896,24 @@ def title_key(text: str) -> str:
     text = re.sub(r"[*_`#>\[\]()!؟?:«»\"'.,،؛\-–—]|https?://\S+", "", text)
     text = text.replace("ۀ", "ه").replace("هٔ", "ه").replace("ه\u200cی ", "ه ").replace("أ", "ا").replace("ٔ", "")
     return norm(text)[:40]
+
+
+def forwarded_url(msg: dict) -> str:
+    o = msg.get("forward_origin") or {}
+    chat = o.get("chat") or msg.get("forward_from_chat") or {}
+    mid = o.get("message_id") or msg.get("forward_from_message_id")
+    return f"https://t.me/{chat['username']}/{mid}" if chat.get("username") and mid else ""
+
+
+def already_in_library(msg: dict) -> dict | None:
+    """The library article a forwarded post already is: by its link, else by its title."""
+    url = forwarded_url(msg)
+    if url:
+        for a in lib.articles():
+            if a.get("source") == url:
+                return a
+    text = msg.get("text") or msg.get("caption") or ""
+    return library_match(text) if text else None
 
 
 def library_match(text: str) -> dict | None:
@@ -1004,6 +1026,10 @@ def flush(key: tuple[str, str]):
         notes = []
         for m in msgs:
             notes += add_to_draft(meta, m)
+            known = already_in_library(m) if meta["kind"] == "new" else None
+            if known:
+                notes.append(f"ℹ️ این پست همان مقالهٔ «{known['title']}» است که در کتابخانه هست (/a{known['n']}).\n"
+                             f"اگر می‌خواهید آن را ویرایش کنید: /cancel و بعد /edit{known['n']}")
             links = [] if (m.get("forward_origin") or m.get("forward_date")) else cp.post_links(" ".join(msg_links(m)))
             if links:  # the member pasted post links: read those posts too
                 posts, failed = read_posts(links)
