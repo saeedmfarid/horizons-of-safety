@@ -9,7 +9,7 @@
   "branch": "telegram/draft-2026-12-17-64",
   "folder": "drafts/2026-12-17-64",
   "started": "2026-12-17T16:44:55+00:00",
-  "status": "open",
+  "status": "done",
   "count": 1,
   "files": 0,
   "links": [
@@ -23,5 +23,6 @@
     "https://researchoutreach.org/articles/consciousness-quantum-mechanics-plancks-constant/",
     "https://arxiv.org/pdf/quant-ph/0012069v2",
     "https://t.me/hidden_thought"
-  ]
+  ],
+  "finished": "2026-12-17T16:45:23+00:00"
 }
