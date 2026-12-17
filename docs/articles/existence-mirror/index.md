@@ -5,7 +5,7 @@ author: اندیشه پنهان
 date: 2025-06-02
 tags: [علم, فلسفه, عرفان, وحدت وجود]
 cover: cover.jpg
-source: https://t.me/hidden_thought
+source: https://t.me/hidden_thought/739
 downloads:
   - {file: existence-mirror.pdf, label: "دانلود PDF"}
 ---

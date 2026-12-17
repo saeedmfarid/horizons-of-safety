@@ -5,7 +5,7 @@ author: اندیشه پنهان
 date: 2025-05-21
 tags: [فیزیک, آشوب و نظم, کیهان‌شناسی]
 cover: cover.jpg
-source: https://t.me/hidden_thought
+source: https://t.me/hidden_thought/682
 downloads:
   - {file: order-to-disorder.pdf, label: "دانلود PDF (فارسی و انگلیسی)"}
 ---
