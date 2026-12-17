@@ -5,8 +5,10 @@ Runs on a schedule in GitHub Actions. It reads new messages that the bot
 received (Bot API getUpdates), and for each command from the allowed group:
 
 Members need no technical knowledge: every command also has a Persian
-hashtag form (#مقاله, #اصلاح, #پیشنهاد, #راهنما, #فهرست, #وضعیت), new members
-are welcomed, and "سلام" gets an introduction. With --announce-merged (run
+hashtag form (#مقاله, #اصلاح, #پیشنهاد, #راهنما, #فهرست, #وضعیت), a bare
+/article, /fix or /suggest answers with a prompt that members reply to,
+"غلط: … / درست: …" lines alone are a fix, new members are welcomed, and
+"سلام" gets an introduction. With --announce-merged (run
 on a merged pull request) it tells the group that the change is going live.
 
   /article            (as a reply to a post, or as the caption of a photo/file)
@@ -45,6 +47,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import library_info as lib  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 ARTICLES = ROOT / "docs" / "articles"
 MKDOCS = ROOT / "mkdocs.yml"
@@ -65,77 +70,96 @@ GREETING = """سلام 👋 من ربات کتابخانهٔ «اندیشه پن
 
 هر چیزی که اینجا برای کتابخانه بفرستید، به‌صورت «درخواست تغییر» برای مدیر سایت ثبت می‌شود و بعد از تأیید او روی سایت می‌رود. لازم نیست چیزی از گیت‌هاب یا برنامه‌نویسی بدانید.
 
-برای دیدن کارهایی که می‌توانید بکنید بنویسید:
-#راهنما
+برای دیدن کارهایی که می‌توانید بکنید، روی این بزنید:
+/help
 
-⏱ من هر ۱۰ دقیقه پیام‌ها را می‌خوانم؛ پس جوابم چند دقیقه طول می‌کشد."""
+⏱ اولین جواب من ممکن است چند دقیقه طول بکشد؛ بعد از آن تا ۱۰ دقیقه فوری جواب می‌دهم."""
 
 HELP = """📚 راهنمای ربات کتابخانه
+روی هر دستور آبی بزنید:
 
-۱) ➕ افزودن مقالهٔ تازه
-پست مقاله را در گروه بفرستید (متن، یا عکس با متن، یا فایل Word/PDF). بعد روی همان پست «Reply» بزنید و بنویسید:
-#مقاله
-راهنمای کامل: #راهنما_مقاله
+✍️ مشارکت
+/article  افزودن مقالهٔ تازه
+/fix  اصلاح یک غلط یا جمله در سایت
+/suggest  نظر، نقد یا پیشنهاد
+/status  کارهایی که منتظر تأیید مدیرند
 
-۲) ✏️ اصلاح یک غلط یا جمله
-بنویسید:
-#اصلاح
-غلط: متنی که الان در سایت هست
-درست: متنی که باید جایش بیاید
-راهنمای کامل: #راهنما_اصلاح
+📖 مطالب کتابخانه (همیشه به‌روز)
+/library  نمای کلی و تازه‌ترین‌ها
+/list  فهرست مقاله‌ها
+/book  کتاب «افق‌های ایمنی» و فصل‌هایش
+/topics  موضوع‌ها
+/search  جست‌وجو در متن مقاله‌ها و کتاب
+/improve  پیشنهادهای بهبود کتابخانه
 
-۳) 💬 نظر، نقد یا پیشنهاد
-#پیشنهاد و بعد متن پیشنهادتان
-
-۴) 📋 فهرست مقاله‌ها و نام کوتاه هرکدام
-#فهرست
-
-۵) ⏳ کارهایی که منتظر تأیید مدیرند
-#وضعیت
+📘 راهنمای کامل: /guide_article و /guide_fix
 
 🌐 سایت: {site}
-⏱ جواب من تا ۱۰ دقیقه طول می‌کشد. هیچ چیزی بدون تأیید مدیر روی سایت نمی‌رود؛ پس نگران خراب شدن چیزی نباشید."""
+هیچ چیزی بدون تأیید مدیر روی سایت نمی‌رود؛ پس نگران خراب شدن چیزی نباشید."""
+
+# The bot's own prompts: a member answers one by replying to it. Their first
+# line identifies them, so keep it unique.
+ARTICLE_PROMPT = """➕ ارسال مقالهٔ تازه
+مقاله را در پاسخ (Reply) به همین پیام بفرستید:
+• متن مقاله: خط اول عنوان، بقیه متن، هشتگ‌ها (مثل #فلسفه) موضوع‌ها
+• یا عکس با متن زیرش (عکس جلد مقاله می‌شود)
+• یا فایل Word (برای مقالهٔ طولانی) یا PDF
+
+راهنمای کامل: /guide_article"""
+
+FIX_PROMPT = """✏️ اصلاح متن سایت
+در پاسخ (Reply) به همین پیام، دو خط بنویسید:
+
+غلط: متنی که الان در سایت هست
+درست: متنی که باید جایش بیاید
+
+راهنمای کامل: /guide_fix"""
+
+SUGGEST_PROMPT = """💬 ثبت نظر یا پیشنهاد
+نظر، نقد یا پیشنهادتان را در پاسخ (Reply) به همین پیام بنویسید."""
+
+SEARCH_PROMPT = """🔎 جست‌وجو در کتابخانه
+کلمه یا عبارتی را که دنبالش هستید در پاسخ (Reply) به همین پیام بنویسید."""
 
 GUIDE_ARTICLE = """➕ راهنمای افزودن مقاله، قدم‌به‌قدم
 
-۱. مقاله را مثل یک پست معمولی در گروه بفرستید:
+۱. روی /article بزنید.
+۲. ربات پیامی می‌فرستد. روی آن پیام «Reply» بزنید و مقاله را بفرستید:
    • خط اول = عنوان مقاله
    • بقیه = متن مقاله
    • هشتگ‌ها (مثل #فلسفه #عرفان) = موضوع‌های مقاله
    • اگر عکس دارد، متن را زیر عکس بنویسید؛ عکس جلد مقاله می‌شود.
+   • اگر مقاله طولانی است، فایل Word آن را بفرستید. فایل PDF هم به‌عنوان نسخهٔ قابل دانلود گذاشته می‌شود.
+۳. لینک درخواست را جواب می‌دهم. بعد از تأیید مدیر، خبر انتشار را همین‌جا می‌دهم.
 
-۲. اگر مقاله طولانی است (بیشتر از یک پیام تلگرام)، فایل Word آن را بفرستید؛ متن کامل از فایل خوانده می‌شود. فایل PDF هم به‌عنوان نسخهٔ قابل دانلود گذاشته می‌شود.
-
-۳. روی همان پست یا فایل «Reply» بزنید و فقط بنویسید:
-#مقاله
-
-۴. تا ۱۰ دقیقه بعد لینک درخواست را جواب می‌دهم. بعد از تأیید مدیر، در همین گروه خبر انتشار را می‌دهم.
+💡 مقاله از قبل در گروه هست؟ روی همان پست «Reply» بزنید، / را تایپ کنید و از منو article را انتخاب کنید.
 
 💡 برای جایگزین کردن کل متن یک مقالهٔ موجود: روی متن یا فایل Word جدید Reply بزنید و بنویسید:
-#جایگزینی نام-مقاله
-(نام مقاله را با #فهرست ببینید)"""
+/update نام-کوتاه-مقاله
+(نام کوتاه را با /list ببینید)"""
 
 GUIDE_FIX = """✏️ راهنمای اصلاح، قدم‌به‌قدم
 
 ۱. در سایت، جمله یا کلمهٔ اشتباه را پیدا کنید و کپی کنید.
-۲. در گروه یک پیام با این شکل بفرستید:
+۲. در گروه یک پیام با این شکل بفرستید (یا روی /fix بزنید و به پیام ربات Reply کنید):
 
-#اصلاح
 غلط: سلام دنیا
 درست: سلام، دنیا
 
 • لازم نیست بگویید در کدام مقاله است؛ خودم پیدا می‌کنم.
 • چند کلمه از قبل و بعد اشتباه را هم بیاورید تا جای آن دقیق معلوم شود.
-• اگر آن متن در چند مقاله آمده باشد، نام مقاله را بعد از #اصلاح بنویسید، مثلاً:
-#اصلاح repetition
-(نام مقاله‌ها را با #فهرست ببینید)
+• اگر آن متن در چند مقاله آمده باشد، نام کوتاه مقاله را در خط اول بنویسید، مثلاً:
+repetition
+غلط: …
+درست: …
+(نام کوتاه مقاله‌ها را با /list ببینید)
 
-۳. تا ۱۰ دقیقه بعد لینک درخواست را جواب می‌دهم؛ بعد از تأیید مدیر روی سایت می‌رود."""
+۳. لینک درخواست را جواب می‌دهم؛ بعد از تأیید مدیر روی سایت می‌رود."""
 
 WELCOME = """{name} عزیز، به گروه کتابخانهٔ «اندیشه پنهان» خوش آمدید 🌱
 
 اینجا می‌توانید مقالهٔ تازه بفرستید، غلط‌های سایت را اصلاح کنید یا پیشنهاد بدهید؛ بدون نیاز به دانش فنی.
-برای شروع بنویسید: #راهنما"""
+برای شروع روی این بزنید: /help"""
 
 COMMANDS = [  # shown in Telegram's "/" menu
     ("help", "راهنمای ربات"),
@@ -144,9 +168,17 @@ COMMANDS = [  # shown in Telegram's "/" menu
     ("suggest", "ثبت نظر یا پیشنهاد"),
     ("list", "فهرست مقاله‌ها"),
     ("status", "درخواست‌های منتظر تأیید"),
+    ("library", "نمای کلی کتابخانه و تازه‌ترین‌ها"),
+    ("book", "کتاب افق‌های ایمنی و فصل‌هایش"),
+    ("topics", "موضوع‌ها"),
+    ("search", "جست‌وجو در مطالب"),
+    ("improve", "پیشنهادهای بهبود کتابخانه"),
+    ("guide_article", "راهنمای کامل افزودن مقاله"),
+    ("guide_fix", "راهنمای کامل اصلاح متن"),
 ]
 
-# Persian hashtag keywords -> commands
+# Persian hashtag keywords -> commands (typed by hand; tapping a hashtag in
+# Telegram searches for it, so the bot's own texts show the / commands)
 KEYWORDS = {
     "راهنما": "help", "کمک": "help",
     "راهنما_مقاله": "guide_article", "راهنمای_مقاله": "guide_article",
@@ -155,7 +187,9 @@ KEYWORDS = {
     "اصلاح": "fix", "ویرایش": "fix",
     "جایگزینی": "update",
     "پیشنهاد": "suggest", "نظر": "suggest", "نقد": "suggest",
-    "فهرست": "list", "وضعیت": "status",
+    "فهرست": "list", "وضعیت": "status", "کتابخانه": "library", "کتاب": "book",
+    "موضوع‌ها": "topics", "موضوعها": "topics", "جستجو": "search", "جست‌وجو": "search",
+    "بهبود": "improve", "بهینه_سازی": "improve", "بهینه‌سازی": "improve",
 }
 
 
@@ -191,7 +225,27 @@ class TelegramError(Exception):
         super().__init__(f"{method}: {body.get('description', body)}")
 
 
+def chunks(text: str, size: int = 3900) -> list[str]:
+    """Telegram takes at most 4096 characters a message: split at blank lines."""
+    out, cur = [], ""
+    for part in text.split("\n\n"):
+        while len(part) > size:
+            out.append(part[:size])
+            part = part[size:]
+        if cur and len(cur) + 2 + len(part) > size:
+            out.append(cur)
+            cur = part
+        else:
+            cur = f"{cur}\n\n{part}" if cur else part
+    return out + ([cur] if cur else [])
+
+
 def reply(msg: dict, text: str):
+    for part in chunks(text):
+        reply_one(msg, part)
+
+
+def reply_one(msg: dict, text: str):
     """Answer in the chat. Never fatal: a failed answer must not stop the run."""
     chat = msg["chat"]["id"]
     for _ in range(2):
@@ -470,7 +524,7 @@ def find_article(arg: str, msg: dict) -> str | None:
     """Article slug from a slug, a page address or part of a title."""
     key = arg.strip().strip("/").split("/")[-1].strip()
     if not key:
-        reply(msg, "⚠️ نام مقاله را هم بنویسید. نام‌ها را با #فهرست ببینید.")
+        reply(msg, "⚠️ نام کوتاه مقاله را هم بنویسید. نام‌ها را با /list ببینید.")
         return None
     if (ARTICLES / key / "index.md").exists():
         return key
@@ -481,7 +535,7 @@ def find_article(arg: str, msg: dict) -> str | None:
         reply(msg, "⚠️ چند مقاله با این نام هست؛ نام دقیق را بنویسید:\n" +
               "\n".join(f"• {t}\n   {s_}" for s_, t in hits[:10]))
     else:
-        reply(msg, f"⚠️ مقاله‌ای با نام «{key}» پیدا نشد. فهرست مقاله‌ها را با #فهرست ببینید.")
+        reply(msg, f"⚠️ مقاله‌ای با نام «{key}» پیدا نشد. فهرست مقاله‌ها را با /list ببینید.")
     return None
 
 
@@ -491,7 +545,7 @@ def cmd_update(msg: dict, arg: str):
         return
     src = msg.get("reply_to_message")
     if not src:
-        reply(msg, "⚠️ #جایگزینی را در پاسخ (Reply) به متن جدید یا فایل Word بفرستید.")
+        reply(msg, "⚠️ /update را در پاسخ (Reply) به متن جدید یا فایل Word بفرستید.\nراهنما: /guide_article")
         return
     branch = f"telegram/update-{slug}-{msg['message_id']}"
     fresh_branch(branch)
@@ -528,7 +582,7 @@ def cmd_suggest(msg: dict, arg: str):
                                 src.get("entities") or src.get("caption_entities"))
         text = (text + "\n\n" if text else "") + "> " + quoted.replace("\n", "\n> ")
     if not text:
-        reply(msg, "⚠️ متن پیشنهاد را بعد از #پیشنهاد بنویسید، مثلاً:\n#پیشنهاد در مقالهٔ تکرار، بخش نیچه منبع ندارد.")
+        reply(msg, SUGGEST_PROMPT)
         return
     first = re.sub(r"\s+", " ", arg.strip() or "پیشنهاد از گروه تلگرام")[:70]
     body = f"{text}\n\n---\nارسال از گروه تلگرام توسط **{sender(msg)}**"
@@ -567,8 +621,7 @@ def cmd_fix(msg: dict, arg: str):
     first, _, rest = arg.partition("\n")
     pair = parse_fix(arg)
     if not pair:
-        reply(msg, "⚠️ متن اصلاح را به این شکل بنویسید:\n\n#اصلاح\nغلط: متن فعلی\nدرست: متن درست\n\n" +
-              "راهنمای کامل: #راهنما_اصلاح")
+        reply(msg, FIX_PROMPT)
         return
     old, new = pair
     if len(norm(old)) < 4:
@@ -592,7 +645,7 @@ def cmd_fix(msg: dict, arg: str):
     if len(hits) > 1 or hits[0][1] > 1:
         where = "\n".join(f"• {p.relative_to(ROOT / 'docs')} ({n} بار)" for p, n in hits[:8])
         reply(msg, "⚠️ این متن در بیش از یک جا آمده:\n" + where +
-              "\n\nچند کلمه از قبل و بعد آن را هم بیاورید، یا نام مقاله را بعد از #اصلاح بنویسید.")
+              "\n\nچند کلمه از قبل و بعد آن را هم بیاورید، یا نام کوتاه مقاله را در خط اول بنویسید (با /list ببینید).")
         return
     page = hits[0][0]
     rel = page.relative_to(ROOT)
@@ -616,10 +669,141 @@ def cmd_fix(msg: dict, arg: str):
 
 
 def cmd_list(msg: dict):
-    items = articles_list()
-    lines = [f"• {t}\n   نام کوتاه: {s_}" for s_, t in items]
-    reply(msg, f"📋 مقاله‌های کتابخانه ({len(items)}):\n\n" + "\n".join(lines) +
-          f"\n\n📘 کتاب: افق‌های ایمنی\n🌐 {SITE}/articles/")
+    items = lib.articles()
+    lines = [f"{lib.fa(a['n'])}. {a['title']}\n    {lib.fa_date(a['date'])} · {lib.fa(a['minutes'])} دقیقه · /a{a['n']}"
+             for a in reversed(items)]
+    reply(msg, f"📋 مقاله‌های کتابخانه ({lib.fa(len(items))}، تازه‌ترین بالا)\n"
+               "برای خلاصه و سرفصل‌های هر مقاله روی /a… کنار آن بزنید.\n\n" + "\n\n".join(lines) +
+          f"\n\n📘 کتاب: /book\n🌐 {SITE}/articles/")
+
+
+def neighbours(prefix: str, n: int, total: int, word: str) -> str:
+    links = ([f"{word} قبلی /{prefix}{n - 1}"] if n > 1 else []) + ([f"{word} بعدی /{prefix}{n + 1}"] if n < total else [])
+    return ("\n" + " · ".join(links)) if links else ""
+
+
+def duration(minutes: int) -> str:
+    if minutes < 90:
+        return f"{lib.fa(minutes)} دقیقه"
+    return f"{lib.fa(round(minutes / 60))} ساعت"
+
+
+def cmd_article_info(msg: dict, n: int):
+    items = lib.articles()
+    a = next((x for x in items if x["n"] == n), None)
+    if not a:
+        reply(msg, f"⚠️ مقالهٔ شمارهٔ {lib.fa(n)} نیست. فهرست: /list")
+        return
+    parts = [f"📄 {a['title']}"]
+    if a["description"]:
+        parts.append(a["description"])
+    meta = [x for x in (a["author"] and f"✍️ {a['author']}", a["date"] and f"📅 {lib.fa_date(a['date'])}",
+                        f"⏱ {lib.fa(a['minutes'])} دقیقه مطالعه ({lib.fa(a['words'])} کلمه)") if x]
+    parts.append("\n".join(meta))
+    if a["tags"]:
+        parts.append("🏷 موضوع‌ها: " + "، ".join(a["tags"]))
+    if a["headings"]:
+        parts.append("📑 سرفصل‌ها:\n" + "\n".join(f"• {h}" for h in a["headings"][:25]) +
+                     ("\n…" if len(a["headings"]) > 25 else ""))
+    if a["downloads"]:
+        parts.append(f"⬇️ {lib.fa(a['downloads'])} فایل قابل دانلود در صفحهٔ مقاله")
+    parts.append(f"🌐 {a['url']}\nنام کوتاه: {a['slug']}\n"
+                 f"غلطی دیدید؟ /fix" + neighbours("a", n, len(items), "مقالهٔ"))
+    reply(msg, "\n\n".join(parts))
+
+
+def cmd_book(msg: dict):
+    bk = lib.book()
+    lines = [f"{lib.fa(c['n'])}. {c['title']}  /c{c['n']}" for c in bk["chapters"]]
+    reply(msg, f"📘 {bk['title']}\n{bk['description']}\n\n"
+               f"{lib.fa(len(bk['chapters']))} بخش · حدود {duration(lib.minutes(bk['words']))} مطالعه\n"
+               "برای سرفصل‌های هر فصل روی /c… کنار آن بزنید.\n\n" + "\n".join(lines) + f"\n\n🌐 {bk['url']}")
+
+
+def cmd_chapter_info(msg: dict, n: int):
+    bk = lib.book()
+    c = next((x for x in bk["chapters"] if x["n"] == n), None)
+    if not c:
+        reply(msg, f"⚠️ فصل شمارهٔ {lib.fa(n)} نیست. فهرست: /book")
+        return
+    parts = [f"📘 {bk['title']}\n{c['title']}",
+             f"⏱ {lib.fa(c['minutes'])} دقیقه مطالعه ({lib.fa(c['words'])} کلمه)"]
+    if c["headings"]:
+        parts.append("📑 سرفصل‌ها:\n" + "\n".join(f"• {h}" for h in c["headings"][:30]) +
+                     ("\n…" if len(c["headings"]) > 30 else ""))
+    parts.append(f"🌐 {c['url']}\nهمهٔ فصل‌ها: /book" + neighbours("c", n, len(bk["chapters"]), "بخش"))
+    reply(msg, "\n\n".join(parts))
+
+
+def cmd_topics(msg: dict):
+    tp = lib.topics(lib.articles())
+    lines = [f"🏷 {t} ({lib.fa(len(arts))}): " + " ".join(f"/a{a['n']}" for a in arts) for t, arts in tp.items()]
+    reply(msg, f"🏷 موضوع‌های کتابخانه ({lib.fa(len(tp))})\n\n" + "\n".join(lines) +
+          f"\n\n🌐 {SITE}/articles/topics/")
+
+
+def cmd_search(msg: dict, term: str):
+    term = term.strip()
+    if not term:
+        reply(msg, SEARCH_PROMPT)
+        return
+    if len(term) < 2:
+        reply(msg, "⚠️ دست‌کم دو حرف بنویسید.")
+        return
+    hits = lib.search(term)
+    if not hits:
+        reply(msg, f"🔎 «{term}» در مطالب کتابخانه پیدا نشد.")
+        return
+    lines = [f"• {t} ({lib.fa(n)} بار)\n  {u}" for t, u, n in hits[:15]]
+    more = f"\n\n… و {lib.fa(len(hits) - 15)} صفحهٔ دیگر" if len(hits) > 15 else ""
+    reply(msg, f"🔎 «{term}» در {lib.fa(len(hits))} صفحه:\n\n" + "\n".join(lines) + more)
+
+
+def cmd_library(msg: dict):
+    items, bk = lib.articles(), lib.book()
+    tp = lib.topics(items)
+    total = sum(a["words"] for a in items) + bk["words"]
+    latest = "\n".join(f"• {a['title']} ({lib.fa_date(a['date'])})  /a{a['n']}" for a in items[::-1][:3])
+    try:
+        prs = [p for p in json.loads(sh("gh", "pr", "list", "--state", "open", "--json", "number", check=False) or "[]")]
+        issues = json.loads(sh("gh", "issue", "list", "--state", "open", "--json", "number", check=False) or "[]")
+        repo = f"\n\n⏳ منتظر تأیید: {lib.fa(len(prs))} درخواست · 💬 نظرهای باز: {lib.fa(len(issues))}"
+    except (json.JSONDecodeError, OSError):
+        repo = ""
+    reply(msg, f"📚 کتابخانهٔ اندیشه پنهان\n\n"
+               f"📄 {lib.fa(len(items))} مقاله  /list\n"
+               f"📘 ۱ کتاب با {lib.fa(len(bk['chapters']))} بخش  /book\n"
+               f"🏷 {lib.fa(len(tp))} موضوع  /topics\n"
+               f"⏱ حدود {duration(lib.minutes(total))} متن برای خواندن"
+               f"{repo}\n\n🆕 تازه‌ترین مقاله‌ها:\n{latest}\n\n"
+               f"💡 پیشنهادهای بهبود: /improve\n🌐 {SITE}")
+
+
+def cmd_improve(msg: dict):
+    items, bk = lib.articles(), lib.book()
+    important, suggested = lib.improvements(items, bk)
+    try:
+        prs = json.loads(sh("gh", "pr", "list", "--state", "open", "--json", "title,url,createdAt", check=False) or "[]")
+        now = dt.datetime.now(dt.timezone.utc)
+        for p in prs:
+            age = (now - dt.datetime.fromisoformat(p["createdAt"].replace("Z", "+00:00"))).days
+            if age >= 3:
+                important.append(f"درخواست «{p['title']}» {lib.fa(age)} روز است منتظر تأیید مانده:\n{p['url']}")
+        issues = json.loads(sh("gh", "issue", "list", "--state", "open", "--json", "number", check=False) or "[]")
+        if len(issues) >= 5:
+            suggested.append(f"{lib.fa(len(issues))} نظر و پیشنهاد باز در گیت‌هاب جواب نگرفته‌اند.")
+    except (json.JSONDecodeError, OSError, ValueError):
+        pass
+    if not important and not suggested:
+        reply(msg, "✅ پیشنهادی برای بهبود پیدا نکردم؛ همه چیز مرتب است.")
+        return
+    parts = ["💡 پیشنهادهای بهبود کتابخانه\n(از روی محتوای فعلی سایت)"]
+    if important:
+        parts.append("🔴 مهم:\n" + "\n".join(f"• {x}" for x in important))
+    if suggested:
+        parts.append("🟡 پیشنهادی:\n" + "\n".join(f"• {x}" for x in suggested))
+    parts.append("برای انجام هرکدام، به مدیر بگویید یا با /suggest ثبتش کنید.")
+    reply(msg, "\n\n".join(parts))
 
 
 def cmd_status(msg: dict):
@@ -666,12 +850,46 @@ def parse_command(text: str) -> tuple[str, str] | None:
     return None
 
 
+def first_line(text: str) -> str:
+    return (text or "").split("\n", 1)[0].strip()
+
+
+def prompt_answer(msg: dict, text: str) -> tuple[str, str] | None:
+    """A reply to one of the bot's prompts, or bare "غلط: … / درست: …" lines."""
+    src = msg.get("reply_to_message") or {}
+    if (src.get("from") or {}).get("is_bot"):
+        head = first_line(src.get("text"))
+        if head == first_line(ARTICLE_PROMPT):
+            return "article_here", ""
+        if head == first_line(FIX_PROMPT):
+            return "fix", text
+        if head == first_line(SUGGEST_PROMPT):
+            return "suggest_here", text
+        if head == first_line(SEARCH_PROMPT):
+            return "search", text
+    if parse_fix(text) and re.match(r"\s*([^\n]*\n\s*)?(غلط|اشتباه)\s*[:：]", text):
+        return "fix", text
+    return None
+
+
+def without_reply(msg: dict) -> dict:
+    return {k: v for k, v in msg.items() if k != "reply_to_message"}
+
+
+def cmd_article_or_prompt(msg: dict, arg: str):
+    if msg.get("reply_to_message") or arg.strip() or msg.get("photo") or msg.get("document"):
+        cmd_article(msg)
+    else:  # a bare /article: ask for the article
+        reply(msg, ARTICLE_PROMPT)
+
+
 def handle(msg: dict):
     if msg.get("new_chat_members"):
         if str(msg["chat"]["id"]) == CHAT_ID:
             greet_new_members(msg)
         return
-    parsed = parse_command(msg.get("text") or msg.get("caption") or "")
+    text = msg.get("text") or msg.get("caption") or ""
+    parsed = parse_command(text) or prompt_answer(msg, text)
     if not parsed:
         return
     cmd, arg = parsed
@@ -683,9 +901,27 @@ def handle(msg: dict):
     if cmd in simple:
         reply(msg, simple[cmd])
         return
-    actions = {"article": lambda: cmd_article(msg), "update": lambda: cmd_update(msg, arg),
+    # read-only answers about the library's current content
+    read = {"library": lambda: cmd_library(msg), "list": lambda: cmd_list(msg),
+            "book": lambda: cmd_book(msg), "topics": lambda: cmd_topics(msg),
+            "search": lambda: cmd_search(msg, arg), "improve": lambda: cmd_improve(msg)}
+    numbered = re.fullmatch(r"([ac])(\d{1,3})", cmd)
+    if numbered:
+        n = int(numbered.group(2))
+        read[cmd] = (lambda: cmd_article_info(msg, n)) if numbered.group(1) == "a" else (lambda: cmd_chapter_info(msg, n))
+    if cmd in read:
+        try:
+            read[cmd]()
+        except Exception as e:
+            print(f"error on message {msg.get('message_id')}: {e!r}", file=sys.stderr)
+            reply(msg, "❌ متأسفانه در آماده کردن این جواب خطایی پیش آمد. مدیر سایت در جریان قرار گرفت.")
+        return
+    actions = {"article": lambda: cmd_article_or_prompt(msg, arg),
+               "article_here": lambda: cmd_article(without_reply(msg)),
+               "suggest_here": lambda: cmd_suggest(without_reply(msg), arg),
+               "update": lambda: cmd_update(msg, arg),
                "fix": lambda: cmd_fix(msg, arg), "suggest": lambda: cmd_suggest(msg, arg),
-               "list": lambda: cmd_list(msg), "status": lambda: cmd_status(msg)}
+               "status": lambda: cmd_status(msg)}
     if cmd not in actions:
         return
     if str(msg["chat"]["id"]) != CHAT_ID:
