@@ -107,6 +107,8 @@ HELP = """📚 راهنمای ربات کتابخانه
 /improve  پیشنهادهای بهبود کتابخانه
 /pin  پین کردن پیام کتابخانه (مدیران)
 
+💬 فرستادن مقاله در پیوی ربات هم کار می‌کند (/article، فوروارد پست‌ها، /done)؛ برای وقتی که نمی‌خواهید گروه شلوغ شود.
+
 📘 راهنمای کامل: /guide_article · /guide_edit · /guide_fetch · /guide_fix
 
 🌐 سایت: {site}
@@ -926,17 +928,23 @@ def read_back(msg: dict, src: dict) -> tuple[list[dict], str]:
     posts and, if the member's private chat is closed to the bot, a hint."""
     chat, me = msg["chat"]["id"], (msg.get("from") or {}).get("id")
     first, last = src["message_id"] + 1, msg["message_id"] - 1
-    out = []
+    out, errors = [], {}
     for mid in range(first, min(last, first + MAX_READ_BACK - 1) + 1):
         try:
             copy = tg("forwardMessage", chat_id=me, from_chat_id=chat, message_id=mid,
                       disable_notification="true")["result"]
         except TelegramError as e:
             text = str(e).lower()
+            print(f"read back {mid}: {e}", file=sys.stderr)
             if "can't initiate" in text or "chat not found" in text or "blocked" in text or "forbidden" in text:
-                name = (tg("getMe")["result"].get("username") or "")
                 return out, ("🔒 برای خواندن پست‌هایی که پیش‌تر فرستاده شده‌اند، یک بار ربات را در پیوی باز کنید و Start بزنید"
-                             + (f": https://t.me/{name}" if name else "") + "\nبعد دوباره روی همان پست Reply با /article بزنید.")
+                             + (f": https://t.me/{bot_username()}" if bot_username() else "")
+                             + "\nبعد دوباره روی همان پست Reply با /article بزنید.\n\n" + DM_HINT)
+            if "protected" in text:
+                return out, ("🔒 در تنظیمات این گروه «Restrict saving content» روشن است؛ تلگرام فوروارد پیام‌های گروه را "
+                             "حتی برای ربات اجازه نمی‌دهد، پس پست‌های قبلی را نمی‌توانم بخوانم.\n\n" + DM_HINT)
+            reason = e.body.get("description", str(e)) if isinstance(e.body, dict) else str(e)
+            errors[reason] = errors.get(reason, 0) + 1
             continue  # a deleted message or a service message
         try:
             tg("deleteMessage", chat_id=me, message_id=copy["message_id"])
@@ -946,7 +954,36 @@ def read_back(msg: dict, src: dict) -> tuple[list[dict], str]:
         if worth_keeping(copy):
             out.append(copy)
         time.sleep(0.05)
+    if not out and errors:  # nothing could be read: say why
+        why = max(errors, key=errors.get)
+        return out, f"⚠️ پست‌های قبلی خوانده نشدند. پاسخ تلگرام: {why}\n\n" + DM_HINT
     return out, ""
+
+
+DM_HINT = ("💡 راه دیگر: پست‌ها را مستقیم از کانال در پیوی ربات فوروارد کنید. در پیوی هم /article، فوروارد پست‌ها "
+           "(همراه پست‌های شماره) و در آخر /done کار می‌کند و نتیجه مثل گروه برای مدیر فرستاده می‌شود.")
+
+
+def bot_username() -> str:
+    try:
+        return tg("getMe")["result"].get("username") or ""
+    except (TelegramError, OSError):
+        return ""
+
+
+_members: dict[str, bool] = {}
+
+
+def is_member(user_id) -> bool:
+    """Whether a user is in the library group (who may use the bot in a private chat)."""
+    key = str(user_id)
+    if key not in _members:
+        try:
+            status = tg("getChatMember", chat_id=CHAT_ID, user_id=key)["result"]["status"]
+        except (TelegramError, OSError):
+            status = ""
+        _members[key] = status in ("creator", "administrator", "member", "restricted")
+    return _members[key]
 
 
 def load_inbox():
@@ -1658,9 +1695,11 @@ def handle(msg: dict):
                "status": lambda: cmd_status(msg)}
     if cmd not in actions:
         return
-    if str(msg["chat"]["id"]) != CHAT_ID:
+    private = msg["chat"].get("type") == "private"
+    if str(msg["chat"]["id"]) != CHAT_ID and not (private and CHAT_ID and cmd in PRIVATE_OK
+                                                  and is_member((msg.get("from") or {}).get("id"))):
         print(f"ignored: chat {msg['chat']['id']} is not TELEGRAM_CHAT_ID", file=sys.stderr)
-        reply(msg, "⛔ این ربات فقط در گروه کتابخانه کار می‌کند.")
+        reply(msg, "⛔ این ربات فقط در گروه کتابخانه و در پیوی اعضای آن کار می‌کند.")
         return
     if ALLOWED and str((msg.get("from") or {}).get("id")) not in ALLOWED:
         reply(msg, "⛔ شما اجازهٔ این کار را ندارید. از مدیر گروه بخواهید شناسهٔ شما را اضافه کند.")
@@ -1673,6 +1712,10 @@ def handle(msg: dict):
                    "اگر عجله دارید، کمی بعد دوباره امتحان کنید.")
     finally:
         sync_main(force=True)
+
+
+# what members of the group may also do in a private chat with the bot
+PRIVATE_OK = {"article", "new", "next", "done", "end", "cancel", "edit", "fix", "suggest", "suggest_here", "status"}
 
 
 def start_next_run():
