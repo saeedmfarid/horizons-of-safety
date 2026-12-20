@@ -2,6 +2,11 @@
 
 فرستنده: Saeed M. Farid · گروه تلگرام کتابخانه
 
+
+---
+
+# 📄 مقالهٔ ۱
+
 ## مورد ۱
 
 *فوروارد از NEGAR، ۲۹ آذر ۱۴۰۵*
@@ -136,6 +141,11 @@ Hidden Thought
 اندیشه پنهان
 📌 https://t.me/hidden_thought
 
+
+---
+
+# 📄 مقالهٔ ۲
+
 ## مورد ۵
 
 *فوروارد از NEGAR، ۲۹ آذر ۱۴۰۵*
@@ -210,6 +220,11 @@ Fear of the self, in this framework, is not a weakness but an awareness of being
 Hidden Thought
 
 📌 https://t.me/hidden_thought
+
+
+---
+
+# 📄 مقالهٔ ۳
 
 ## مورد ۸
 
@@ -416,6 +431,11 @@ https://kherada.com/3120/سهم-امی-نوتر-در-فیزیک-مدرن
 "اندیشه پنهان"
 📌 https://t.me/hidden_thought
 
+
+---
+
+# 📄 مقالهٔ ۴
+
 ## مورد ۱۲
 
 *فوروارد از NEGAR، ۲۹ آذر ۱۴۰۵*
@@ -561,6 +581,11 @@ Hidden Thought
 "اندیشه پنهان"
 📌 https://t.me/hidden_thought
 
+
+---
+
+# 📄 مقالهٔ ۵
+
 ## مورد ۱۶
 
 *فوروارد از NEGAR، ۲۹ آذر ۱۴۰۵*
@@ -675,6 +700,11 @@ Hidden Thought
 🔗 [مقایسه دیدگاه مطهری و سارتر](https://pwq.bou.ac.ir/article_69115.html)
 
 ---
+
+
+---
+
+# 📄 مقالهٔ ۶
 
 ## مورد ۲۰
 
@@ -803,6 +833,11 @@ Hidden Thought
 ---
 "اندیشه پنهان"
 📌 https://t.me/hidden_thought
+
+
+---
+
+# 📄 مقالهٔ ۷
 
 ## مورد ۲۴
 
@@ -953,6 +988,11 @@ https://psycnet.apa.org/record/2013-35882-008
 
 "اندیشه پنهان"
 📌 https://t.me/hidden_thought
+
+
+---
+
+# 📄 مقالهٔ ۸
 
 ## مورد ۲۸
 
@@ -1126,6 +1166,11 @@ Hidden Thought
 "اندیشه پنهان"
 📌 https://t.me/hidden_thought
 
+
+---
+
+# 📄 مقالهٔ ۹
+
 ## مورد ۳۲
 
 *فوروارد از NEGAR، ۲۹ آذر ۱۴۰۵*
@@ -1212,6 +1257,11 @@ Hidden Thought
 
 "اندیشه پنهان"
 📌 https://t.me/hidden_thought
+
+
+---
+
+# 📄 مقالهٔ ۱۰
 
 ## مورد ۳۶
 
@@ -1317,6 +1367,11 @@ Hidden Thought
 
 "اندیشه پنهان"
 📌 https://t.me/hidden_thought
+
+
+---
+
+# 📄 مقالهٔ ۱۱
 
 ## مورد ۴۱
 
@@ -1571,6 +1626,11 @@ Scientific References
 "اندیشه پنهان"
 📌 https://t.me/hidden_thought
 
+
+---
+
+# 📄 مقالهٔ ۱۲
+
 ## مورد ۴۷
 
 *فوروارد از NEGAR، ۲۹ آذر ۱۴۰۵*
@@ -1747,6 +1807,11 @@ https://academic.oup.com/nc/article/2017/1/nix016/3916730
 ✍️"اندیشه پنهان"
 
 📌 https://t.me/hidden_thought
+
+
+---
+
+# 📄 مقالهٔ ۱۳
 
 ## مورد ۵۲
 
@@ -2012,6 +2077,11 @@ Nihilism. (n.d.). In *Wikipedia*. Retrieved August 17, 2025, from https://en.wik
 "اندیشه پنهان"
 ✍️ Hidden Thought
 
+
+---
+
+# 📄 مقالهٔ ۱۴
+
 ## مورد ۵۸
 
 *فوروارد از NEGAR، ۲۹ آذر ۱۴۰۵*
@@ -2171,6 +2241,11 @@ ____
    کتاب‌هایی درباره سفر درونی به زبان آلمانی، با تمرکز بر تغییر ذهنی و استفاده از انرژی‌های احساسی.
 
 ✍️ Hidden Thought
+
+
+---
+
+# 📄 مقالهٔ ۱۵
 
 ## مورد ۶۳
 
