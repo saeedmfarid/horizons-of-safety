@@ -12,6 +12,15 @@
       own page (articles/groups/<name>/index.md, first in its section)
       shows its articles with ``<!-- library:group -->``.
   ``level`` is عمومی, متوسط or تخصصی; without it the level is guessed.
+* The day an article joined the library is the day git first saw its
+  index.md (the site's build checks out the whole history). The last batch of
+  additions (within a day of the newest) carries a «تازه» badge for
+  ``NEW_DAYS`` days, and the home page's
+  ``<!-- library:latest N -->`` shows the newest additions.
+* ``<!-- library:browser -->`` (the articles page) is the grouped list with a
+  toolbar: tiles, small/medium/large thumbnails, a list or a sortable table,
+  grouped or newest first. assets/js/library.js switches between them and
+  remembers the reader's choice.
   Adding an article therefore needs no change here: add a folder and a nav line.
 """
 
@@ -20,7 +29,9 @@ from __future__ import annotations
 import datetime as _dt
 import html
 import posixpath
+import os
 import re
+import subprocess
 
 import yaml
 
@@ -34,6 +45,8 @@ _articles: list[dict] = []
 _sections: list[tuple[str, str, list[str]]] = []   # (nav section title, its page, article slugs)
 
 LEVELS = {"عمومی": "🟢", "متوسط": "🟡", "تخصصی": "🔴"}
+NEW_DAYS = 30   # the newest batch of articles is «تازه» for this many days
+NEW_BADGE = "🆕 تازه"
 
 
 def _jalali(d: _dt.date) -> tuple[int, int, int]:
@@ -89,8 +102,41 @@ def level_line(meta: dict) -> str:
     return f"{LEVELS[meta['_level']]} {meta['_level']} · {fa(meta['_minutes'])} دقیقه"
 
 
+def _added_dates(docs_dir: str) -> dict[str, _dt.date]:
+    """slug -> the day its index.md first appeared in git; {} without full history."""
+    root = os.path.dirname(os.path.abspath(docs_dir))
+    rel = os.path.relpath(os.path.join(docs_dir, "articles"), root).replace(os.sep, "/")
+    try:
+        shallow = subprocess.run(["git", "rev-parse", "--is-shallow-repository"], cwd=root,
+                                 capture_output=True, text=True, check=True).stdout.strip()
+        if shallow == "true":
+            return {}
+        log = subprocess.run(["git", "log", "--diff-filter=A", "--format=@%cs", "--name-only", "--", rel],
+                             cwd=root, capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {}
+    out, day = {}, None
+    for line in log.splitlines():
+        if line.startswith("@"):
+            day = _dt.date.fromisoformat(line[1:])
+        elif day and (m := re.match(rf"^{re.escape(rel)}/([^/]+)/index\.md$", line)):
+            out.setdefault(m.group(1), day)  # the log is newest first
+    return out
+
+
+def _as_date(value) -> _dt.date | None:
+    if isinstance(value, _dt.date):
+        return value
+    try:
+        return _dt.date.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
 def on_files(files, config):
     _articles.clear()
+    added = _added_dates(config["docs_dir"])
+    today = _dt.date.today()
     for f in files:
         m = _ARTICLE.match(f.src_uri)
         if not m:
@@ -105,9 +151,21 @@ def on_files(files, config):
         meta["_level"] = level(meta, body)
         meta["slug"] = m.group(1)
         meta.setdefault("title", m.group(1))
+        # not yet in git (a preview of new work) counts as added today
+        meta["_added"] = added.get(meta["slug"]) or (today if added else _as_date(meta.get("date")))
         _articles.append(meta)
+    # «تازه»: the last batch of additions (within a day of the newest), while it is recent
+    days = [a["_added"] for a in _articles if a["_added"]]
+    newest = max(days) if days and added else None
+    for a in _articles:
+        a["_new"] = bool(newest and a["_added"] and (newest - a["_added"]).days <= 1
+                         and (today - a["_added"]).days <= NEW_DAYS)
     _articles.sort(key=lambda a: str(a.get("date", "")), reverse=True)
     return files
+
+
+def _newest_first(items):
+    return sorted(items, key=lambda a: (str(a.get("_added") or ""), str(a.get("date") or "")), reverse=True)
 
 
 def _cards(page, items) -> str:
@@ -120,8 +178,9 @@ def _cards(page, items) -> str:
             img = (f'<img src="{base}/{a["cover"]}" alt="" loading="lazy">')
         tags = " · ".join(a.get("tags", [])[:3])
         lang = ' <span class="lib-lang">EN</span>' if a.get("lang") == "en" else ""
+        new = f'<span class="lib-new">{NEW_BADGE}</span>' if a.get("_new") else ""
         out.append(
-            f'<a class="lib-card" href="{base}/">{img}'
+            f'<a class="lib-card{" is-new" if a.get("_new") else ""}" href="{base}/">{new}{img}'
             f'<span class="lib-card-body">'
             f'<span class="lib-card-title">{html.escape(a["title"])}{lang}</span>'
             f'<span class="lib-card-desc">{html.escape(a.get("description", ""))}</span>'
@@ -163,6 +222,61 @@ def _sections_md(page) -> str:
     return "\n".join(out)
 
 
+def _table(page, items) -> str:
+    """Every article in one sortable table (the «جدول» view of the articles page)."""
+    here = posixpath.dirname(page.file.dest_uri)
+    group = {slug: title for title, _, slugs in _sections for slug in slugs}
+    order = {"عمومی": 1, "متوسط": 2, "تخصصی": 3}
+    heads = ["مقاله", "گروه", "سطح", "مطالعه", "انتشار در کانال", "افزوده به کتابخانه"]
+    out = ['<div class="lib-table-wrap"><table class="lib-table"><thead><tr>']
+    out += [f'<th><button type="button" data-sort="{i}">{h}</button></th>' for i, h in enumerate(heads)]
+    out.append("</tr></thead><tbody>")
+    for a in items:
+        base = posixpath.relpath(f"articles/{a['slug']}", here or ".")
+        new = f' <span class="lib-new">{NEW_BADGE}</span>' if a.get("_new") else ""
+        lvl = a["_level"]
+        cells = [
+            (a["title"], f'<a href="{base}/">{html.escape(a["title"])}</a>{new}'),
+            (group.get(a["slug"], ""), html.escape(group.get(a["slug"], ""))),
+            (order[lvl], f"{LEVELS[lvl]} {lvl}"),
+            (a["_minutes"], f"{fa(a['_minutes'])} دقیقه"),
+            (str(a.get("date") or ""), fa_date(a.get("date"))),
+            (str(a.get("_added") or ""), fa_date(a.get("_added"))),
+        ]
+        out.append("<tr>" + "".join(f'<td data-key="{html.escape(str(k))}">{v}</td>' for k, v in cells) + "</tr>")
+    out.append("</tbody></table></div>")
+    return "".join(out)
+
+
+_VIEWS = [("tiles", "▦ کاشی"), ("thumb-s", "▪ تصویر کوچک"), ("thumb-m", "◼ تصویر متوسط"),
+          ("thumb-l", "⬛ تصویر بزرگ"), ("list", "☰ فهرست"), ("table", "▤ جدول")]
+_ORDERS = [("groups", "📂 دسته‌به‌دسته"), ("new", "🆕 تازه‌ترین‌ها اول")]
+
+
+def _browser(page) -> str:
+    """The articles page: one toolbar, the same articles in several layouts."""
+    newest = _newest_first(_articles)
+    fresh = [a for a in newest if a.get("_new")]
+    rest = [a for a in newest if not a.get("_new")]
+    flat = []
+    if fresh:
+        flat.append(f"## {NEW_BADGE}: {fa(len(fresh))} مقالهٔ تازه‌افزوده‌شده\n\n{_cards(page, fresh)}\n")
+    if rest:
+        flat.append(f"## {'مقاله‌های پیشین' if fresh else 'همهٔ مقاله‌ها'}\n\n{_cards(page, rest)}\n")
+    buttons = lambda attr, opts: "".join(f'<button type="button" data-{attr}="{k}">{t}</button>' for k, t in opts)
+    return (
+        '<div class="lib-view" data-view="tiles" data-order="groups" markdown>\n\n'
+        '<div class="lib-toolbar">'
+        f'<span class="lib-toolbar-group"><span>نمایش:</span>{buttons("set-view", _VIEWS)}</span>'
+        f'<span class="lib-toolbar-group lib-toolbar-order"><span>ترتیب:</span>{buttons("set-order", _ORDERS)}</span>'
+        "</div>\n\n"
+        f'<div class="lib-by-groups" markdown>\n\n{_sections_md(page)}\n</div>\n\n'
+        f'<div class="lib-by-new" markdown>\n\n{"".join(flat)}\n</div>\n\n'
+        f"{_table(page, newest)}\n\n"
+        "</div>\n"
+    )
+
+
 def _byline(page) -> str:
     meta = page.meta
     parts = []
@@ -188,7 +302,7 @@ def _byline(page) -> str:
 def on_page_markdown(markdown, page, config, files):
     def latest(m):
         n = int(m.group(1)) if m.group(1) else len(_articles)
-        return _cards(page, _articles[:n])
+        return _cards(page, _newest_first(_articles)[:n])
 
     markdown = re.sub(r"<!-- library:latest (\d+) -->", latest, markdown)
     markdown = markdown.replace("<!-- library:articles -->", _cards(page, _articles))
@@ -196,13 +310,17 @@ def on_page_markdown(markdown, page, config, files):
         by_slug = {a["slug"]: a for a in _articles}
         slugs = next((sl for _, index, sl in _sections if index == page.file.src_uri), [])
         markdown = markdown.replace("<!-- library:group -->", _cards(page, [by_slug[s] for s in slugs if s in by_slug]))
+    if "<!-- library:browser -->" in markdown:
+        markdown = markdown.replace("<!-- library:browser -->", _browser(page))
     if "<!-- library:sections -->" in markdown:
         markdown = markdown.replace("<!-- library:sections -->", _sections_md(page))
 
     if _ARTICLE.match(page.file.src_uri):
         page.meta["_minutes"] = _reading_minutes(markdown)
         page.meta["_level"] = level(page.meta, markdown)
-        page.meta["subtitle"] = level_line(page.meta)  # the side menu shows it
+        fresh = next((a.get("_new") for a in _articles if a["slug"] == _ARTICLE.match(page.file.src_uri).group(1)), False)
+        page.meta["_new"] = fresh
+        page.meta["subtitle"] = level_line(page.meta) + (f" · {NEW_BADGE}" if fresh else "")  # the side menu shows it
         markdown = re.sub(r"^(# .+\n)", lambda m: m.group(1) + "\n" + _byline(page) + "\n",
                           markdown, count=1, flags=re.M)
     return markdown
