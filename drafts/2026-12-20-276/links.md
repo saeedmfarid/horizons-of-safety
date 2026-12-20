@@ -36,6 +36,10 @@
 - <https://www.studocu.com/ph/document/far-eastern-university/science-technology-and-society/m1-reading-harari-y-2014-part-four-the-scientific-revolution-the-discovery-of-ignorance/106389672>
 - <https://pubmed.ncbi.nlm.nih.gov/>
 - <https://news.microsoft.com/europe/features/new-research-underlines-the-power>
+- <https://www.scirp.org/journal/paperinformation?paperid=128000>
+- <https://www.frontiersin.org/journals/molecular-neuroscience/articles/10.3389/fnmol.2017.00366/full>
+- <https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2021.704270/full>
+- <https://www.researchgate.net/profile/Shiming-Gong-2/publication/389988249_Relativity_of_Consciousness_Theoretical_Framework_and_Philosophical_Foundation_Analysis/links/67db766bfe0f5a760f597916/Relativity-of-Consciousness-Theoretical-Framework-and-Philosophical-Foundation-Analysis.pdf>
 
 ## لینک‌های تلگرام
 

@@ -10,7 +10,7 @@
   "folder": "drafts/2026-12-20-276",
   "started": "2026-12-20T20:07:54+00:00",
   "status": "open",
-  "count": -51,
+  "count": -50,
   "files": 5,
   "links": [
     "https://t.me/hidden_thought/883",
@@ -48,7 +48,11 @@
     "https://pubmed.ncbi.nlm.nih.gov/",
     "https://news.microsoft.com/europe/features/new-research-underlines-the-power",
     "https://t.me/hidden_thought/987",
-    "https://t.me/hidden_thought/989"
+    "https://t.me/hidden_thought/989",
+    "https://www.scirp.org/journal/paperinformation?paperid=128000",
+    "https://www.frontiersin.org/journals/molecular-neuroscience/articles/10.3389/fnmol.2017.00366/full",
+    "https://www.frontiersin.org/journals/psychology/articles/10.3389/fpsyg.2021.704270/full",
+    "https://www.researchgate.net/profile/Shiming-Gong-2/publication/389988249_Relativity_of_Consciousness_Theoretical_Framework_and_Philosophical_Foundation_Analysis/links/67db766bfe0f5a760f597916/Relativity-of-Consciousness-Theoretical-Framework-and-Philosophical-Foundation-Analysis.pdf"
   ],
   "items": {
     "278": 1,
@@ -70,7 +74,8 @@
     "319": -21,
     "320": -20,
     "321": -19,
-    "351": -51
+    "351": -51,
+    "352": -50
   },
   "starts": [],
   "numbers": [
