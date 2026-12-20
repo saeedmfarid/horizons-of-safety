@@ -361,7 +361,8 @@ def entities_to_md(text: str, entities: list | None) -> str:
     n = len(u) // 2
 
     def piece(a, b):
-        return u[a * 2:b * 2].decode("utf-16-le")
+        # surrogatepass: an emoji is two UTF-16 units; looking at one half must not fail
+        return u[a * 2:b * 2].decode("utf-16-le", "surrogatepass")
 
     marks = {"bold": ("**", "**"), "italic": ("*", "*"), "code": ("`", "`"),
              "pre": ("\n```\n", "\n```\n")}
@@ -1401,11 +1402,20 @@ def flush(key: tuple[str, str]):
     meta = SESSIONS.get(key)
     if not msgs or not meta:
         return
+    saved = snapshot(meta)
     try:
         checkout_draft(meta)
         notes = []
         for m in msgs:
-            notes += add_to_draft(meta, m)
+            before = snapshot(meta)
+            try:
+                notes += add_to_draft(meta, m)
+            except Exception as e:  # one odd post must not cost the others
+                print(f"could not add message {m.get('message_id')}: {e!r}", file=sys.stderr)
+                restore(meta, before)
+                notes.append(f"⚠️ یکی از پست‌ها ذخیره نشد ({first_line(m.get('text') or m.get('caption') or '')[:40]}…). "
+                             "لطفاً همان را دوباره فوروارد کنید.")
+                continue
             known = already_in_library(m) if meta["kind"] == "new" else None
             if known:
                 notes.append(f"ℹ️ این پست همان مقالهٔ «{known['title']}» است که در کتابخانه هست (/a{known['n']}).\n"
@@ -1433,10 +1443,23 @@ def flush(key: tuple[str, str]):
             reply(msgs[-1], "\n".join(notes))
     except Exception as e:
         print(f"could not save to draft {meta['id']}: {e!r}", file=sys.stderr)
-        meta["count"] -= len(msgs)  # the commit did not happen
+        restore(meta, saved)  # the commit did not happen
         reply(msgs[-1], "❌ این موردها ذخیره نشدند. لطفاً چند دقیقه بعد دوباره بفرستید یا فوروارد کنید.")
     finally:
         sync_main(force=True)
+
+
+KEPT = ("count", "files", "links", "items", "numbers", "starts")  # what adding posts changes in a draft
+
+
+def snapshot(meta: dict) -> dict:
+    return json.loads(json.dumps({k: meta[k] for k in KEPT if k in meta}))
+
+
+def restore(meta: dict, snap: dict):
+    for k in KEPT:
+        meta.pop(k, None)
+    meta.update(snap)
 
 
 def flush_all():
