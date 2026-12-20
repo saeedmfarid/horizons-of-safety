@@ -99,3 +99,81 @@ code, pre, kbd { font-family: ui-monospace, "Cascadia Code", Consolas, monospace
 }
 .md-nav__link small + br, .md-nav__link .md-ellipsis > br { display: none; }
 .md-nav__item--section > .md-nav__link, .md-nav__item--nested > .md-nav__link { font-weight: 700; }
+
+/* ---------- «تازه» badge ---------- */
+.md-typeset a.lib-card { position: relative; }
+.lib-new {
+  font-size: .62rem; font-weight: 700; padding: .05rem .45rem; border-radius: 1rem;
+  background: #e53935; color: #fff; white-space: nowrap; vertical-align: middle;
+}
+.lib-card > .lib-new { position: absolute; top: .5rem; right: .5rem; z-index: 1; box-shadow: 0 .1rem .4rem rgba(0,0,0,.3); }
+.md-typeset a.lib-card.is-new { border-color: #e53935; }
+
+/* ---------- the articles page: toolbar and views ---------- */
+.lib-toolbar {
+  display: flex; flex-wrap: wrap; gap: .4rem 1.2rem; align-items: center;
+  margin: 1rem 0; padding: .5rem .7rem; border-radius: .6rem;
+  background: var(--md-code-bg-color); font-size: .72rem;
+}
+.lib-toolbar-group { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.lib-toolbar-group > span { color: var(--md-default-fg-color--light); margin-left: .2rem; }
+.lib-toolbar button, .lib-table th button {
+  font: inherit; cursor: pointer; color: inherit; background: none;
+}
+.lib-toolbar button {
+  padding: .2rem .6rem; border-radius: 1rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  background: var(--md-default-bg-color);
+}
+.lib-toolbar button:hover { border-color: var(--md-accent-fg-color); }
+.lib-toolbar button[aria-pressed="true"] {
+  background: var(--md-primary-fg-color); color: var(--md-primary-bg-color);
+  border-color: var(--md-primary-fg-color);
+}
+
+/* which block shows */
+.lib-view .lib-by-new, .lib-view .lib-table-wrap { display: none; }
+.lib-view[data-order="new"] .lib-by-groups { display: none; }
+.lib-view[data-order="new"] .lib-by-new { display: block; }
+.lib-view[data-view="table"] .lib-by-groups,
+.lib-view[data-view="table"] .lib-by-new { display: none; }
+.lib-view[data-view="table"] .lib-table-wrap { display: block; overflow-x: auto; }
+.lib-view[data-view="table"] .lib-toolbar-order { display: none; }   /* the table sorts by its own headers */
+
+/* thumbnails: small, medium, large */
+.lib-view[data-view="thumb-s"] .lib-grid { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: .6rem; }
+.lib-view[data-view="thumb-m"] .lib-grid { grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: .8rem; }
+.lib-view[data-view="thumb-l"] .lib-grid { grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr)); }
+.lib-view[data-view^="thumb"] .lib-card-desc,
+.lib-view[data-view^="thumb"] .lib-card-meta { display: none; }
+.lib-view[data-view="thumb-s"] .lib-card img { aspect-ratio: 3 / 4; }
+.lib-view[data-view="thumb-s"] .lib-card-body { padding: .45rem .5rem .6rem; gap: .15rem; }
+.lib-view[data-view="thumb-s"] .lib-card-title { font-size: .7rem; line-height: 1.5; }
+.lib-view[data-view="thumb-s"] .lib-card-level { font-size: .6rem; }
+.lib-view[data-view="thumb-m"] .lib-card img { aspect-ratio: 3 / 4; }
+.lib-view[data-view="thumb-m"] .lib-card-title { font-size: .8rem; }
+.lib-view[data-view="thumb-l"] .lib-card img { aspect-ratio: 1 / 1; }
+
+/* list: one row per article */
+.lib-view[data-view="list"] .lib-grid { grid-template-columns: 1fr; gap: .5rem; margin: 1rem 0; }
+.md-typeset .lib-view[data-view="list"] a.lib-card { flex-direction: row; align-items: stretch; }
+.lib-view[data-view="list"] .lib-card img { width: 5.5rem; aspect-ratio: auto; height: auto; min-height: 5.5rem; flex: none; }
+.lib-view[data-view="list"] .lib-card-body { padding: .5rem .8rem; gap: .15rem; }
+.lib-view[data-view="list"] .lib-card-title { font-size: .85rem; }
+.lib-view[data-view="list"] .lib-card-desc {
+  display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden;
+}
+.md-typeset .lib-view[data-view="list"] a.lib-card:hover { transform: none; }
+.lib-view[data-view="list"] .lib-card > .lib-new { top: .35rem; right: .35rem; font-size: .55rem; }
+
+/* table */
+.md-typeset table.lib-table { font-size: .72rem; display: table; width: 100%; }
+.md-typeset .lib-table th { white-space: nowrap; }
+.lib-table th button { font-weight: 700; padding: 0; }
+.lib-table th button::after { content: " ⇅"; opacity: .35; }
+.lib-table th button[aria-sort="ascending"]::after { content: " ▲"; opacity: 1; }
+.lib-table th button[aria-sort="descending"]::after { content: " ▼"; opacity: 1; }
+.md-typeset .lib-table td { vertical-align: middle; }
+.md-typeset .lib-table td { text-align: right; }
+.md-typeset .lib-table td:nth-child(3), .md-typeset .lib-table td:nth-child(4),
+.md-typeset .lib-table td:nth-child(5), .md-typeset .lib-table td:nth-child(6) { white-space: nowrap; }
