@@ -324,3 +324,33 @@ def on_page_markdown(markdown, page, config, files):
         markdown = re.sub(r"^(# .+\n)", lambda m: m.group(1) + "\n" + _byline(page) + "\n",
                           markdown, count=1, flags=re.M)
     return markdown
+
+
+# --- Fresh assets after every change ---------------------------------------
+# GitHub Pages lets browsers keep CSS and JS for a while, so a visitor could
+# see new pages with the old look. Each link to our own CSS or JS file gets
+# "?v=<hash of its content>", which changes only when the file changes.
+
+import hashlib
+
+_ASSET_RE = re.compile(r'((?:href|src)="[^"]*?assets/(?:css|js)/[\w.-]+\.(?:css|js))"')
+
+
+def _asset_hash(docs_dir, url):
+    rel = url.split("assets/", 1)[1]
+    path = os.path.join(docs_dir, "assets", rel)
+    try:
+        with open(path, "rb") as fh:
+            return hashlib.sha1(fh.read()).hexdigest()[:8]
+    except OSError:
+        return None
+
+
+def on_post_page(output, page, config):
+    docs_dir = config["docs_dir"]
+
+    def stamp(m):
+        h = _asset_hash(docs_dir, m.group(1))
+        return f'{m.group(1)}?v={h}"' if h else m.group(0)
+
+    return _ASSET_RE.sub(stamp, output)
