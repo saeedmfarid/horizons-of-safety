@@ -906,6 +906,49 @@ def take_after(msg: dict, src: dict) -> list[dict]:
     return later
 
 
+MAX_READ_BACK = 600  # messages
+
+
+def worth_keeping(msg: dict) -> bool:
+    """A forwarded channel post, a post with media, or a number post; not chat or the bot's own words."""
+    text = msg.get("text") or msg.get("caption") or ""
+    o = msg.get("forward_origin") or {}
+    if text.startswith("/") or (o.get("sender_user") or {}).get("is_bot") or (msg.get("from") or {}).get("is_bot"):
+        return False
+    media = any(msg.get(k) for k in ("photo", "document", "video", "audio", "voice", "animation"))
+    return o.get("type") in ("channel", "chat") or bool(msg.get("forward_from_chat")) or media or is_number_post(text)
+
+
+def read_back(msg: dict, src: dict) -> tuple[list[dict], str]:
+    """The posts in the group between src and msg, read by forwarding each one to the
+    member's private chat with the bot (and deleting it there at once): a bot cannot
+    read a group's history, but a forwarded copy carries the whole post. Returns the
+    posts and, if the member's private chat is closed to the bot, a hint."""
+    chat, me = msg["chat"]["id"], (msg.get("from") or {}).get("id")
+    first, last = src["message_id"] + 1, msg["message_id"] - 1
+    out = []
+    for mid in range(first, min(last, first + MAX_READ_BACK - 1) + 1):
+        try:
+            copy = tg("forwardMessage", chat_id=me, from_chat_id=chat, message_id=mid,
+                      disable_notification="true")["result"]
+        except TelegramError as e:
+            text = str(e).lower()
+            if "can't initiate" in text or "chat not found" in text or "blocked" in text or "forbidden" in text:
+                name = (tg("getMe")["result"].get("username") or "")
+                return out, ("🔒 برای خواندن پست‌هایی که پیش‌تر فرستاده شده‌اند، یک بار ربات را در پیوی باز کنید و Start بزنید"
+                             + (f": https://t.me/{name}" if name else "") + "\nبعد دوباره روی همان پست Reply با /article بزنید.")
+            continue  # a deleted message or a service message
+        try:
+            tg("deleteMessage", chat_id=me, message_id=copy["message_id"])
+        except (TelegramError, OSError):
+            pass
+        copy["message_id"], copy["chat"] = mid, {"id": chat}
+        if worth_keeping(copy):
+            out.append(copy)
+        time.sleep(0.05)
+    return out, ""
+
+
 def load_inbox():
     if not INBOX or not Path(INBOX).exists():
         return
@@ -1004,10 +1047,21 @@ def start_draft(msg: dict, kind: str, slug: str | None = None, quiet: bool = Fal
     if quiet:
         return meta
     src = msg.get("reply_to_message")
-    taken = []
+    taken, hint = [], ""
     if src and not (src.get("from") or {}).get("is_bot"):
         # /article as a reply: that post, and what was forwarded after it
         taken = [src] + take_after(msg, src)
+        hint = ""
+        if len(taken) == 1 and msg["message_id"] - src["message_id"] > 1:
+            # sent before the bot kept such posts: read them back from the group
+            reply(msg, "⏳ پست‌های بعد از این پیام را می‌خوانم؛ چند دقیقه طول می‌کشد…")
+            more, hint = read_back(msg, src)
+            if hint:  # the member's private chat is closed to the bot: start over later
+                SESSIONS.pop(key, None)
+                sh("git", "push", "-q", "origin", "--delete", meta["branch"], check=False)
+                reply(msg, hint)
+                return None
+            taken += more
         PENDING.setdefault(key, []).extend(taken)
     text = START_EDIT.format(title=title) if kind == "edit" else START_NEW
     numbers = sum(1 for m in taken if is_number_post(m.get("text") or m.get("caption")))
