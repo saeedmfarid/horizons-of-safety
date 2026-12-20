@@ -870,9 +870,63 @@ def cmd_pin(msg: dict):
 # state, so a draft survives from one run to the next.
 SESSIONS: dict[tuple[str, str], dict] = {}   # (chat id, user id) -> session.json
 PENDING: dict[tuple[str, str], list[dict]] = {}
-# what each member sent outside a draft in this run: /article as a reply to
-# one of these takes it and everything the member sent after it
-RECENT: dict[tuple[str, str], list[dict]] = {}
+# posts sent outside a draft (forwarded, with media, or number posts), per
+# chat: /article as a reply to one of them takes it and what its sender and
+# the one who replied sent after it. Kept from run to run in the file
+# TELEGRAM_INBOX (the workflow keeps it in the Actions cache, not the repo).
+RECENT: dict[str, list[dict]] = {}
+INBOX = os.environ.get("TELEGRAM_INBOX", "")
+KEEP_HOURS = 48
+MSG_KEYS = ("message_id", "date", "text", "caption", "entities", "caption_entities", "photo", "document",
+            "video", "audio", "voice", "animation", "forward_origin", "forward_date", "forward_from_chat",
+            "forward_from_message_id", "media_group_id")
+
+
+def remember(msg: dict):
+    """Keep a post sent outside a draft, for a later /article reply."""
+    text = msg.get("text") or msg.get("caption") or ""
+    media = any(msg.get(k) for k in ("photo", "document", "video", "audio", "voice", "animation"))
+    if not (msg.get("forward_origin") or msg.get("forward_date") or media or is_number_post(text)):
+        return  # ordinary chat is not kept
+    slim = {k: msg[k] for k in MSG_KEYS if k in msg}
+    u = msg.get("from") or {}
+    slim["from"] = {k: u[k] for k in ("id", "first_name", "last_name") if k in u}
+    slim["chat"] = {"id": msg["chat"]["id"]}
+    kept = RECENT.setdefault(str(msg["chat"]["id"]), [])
+    kept.append(slim)
+    del kept[:-500]
+
+
+def take_after(msg: dict, src: dict) -> list[dict]:
+    """The posts after src from src's sender or from msg's sender, taken out of RECENT."""
+    users = {str((src.get("from") or {}).get("id")), str((msg.get("from") or {}).get("id"))}
+    kept = RECENT.get(str(msg["chat"]["id"]), [])
+    later = [m for m in kept if m["message_id"] > src["message_id"] and str((m.get("from") or {}).get("id")) in users]
+    RECENT[str(msg["chat"]["id"])] = [m for m in kept if m not in later and m["message_id"] != src["message_id"]]
+    return later
+
+
+def load_inbox():
+    if not INBOX or not Path(INBOX).exists():
+        return
+    try:
+        data = json.loads(Path(INBOX).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"could not read the inbox: {e!r}", file=sys.stderr)
+        return
+    oldest = time.time() - KEEP_HOURS * 3600
+    for chat, msgs in data.items():
+        RECENT[chat] = [m for m in msgs if m.get("date", 0) >= oldest]
+    print(f"inbox: {sum(len(v) for v in RECENT.values())} posts from earlier runs")
+
+
+def save_inbox():
+    if not INBOX:
+        return
+    try:
+        Path(INBOX).write_text(json.dumps({c: m for c, m in RECENT.items() if m}, ensure_ascii=False), encoding="utf-8")
+    except OSError as e:
+        print(f"could not save the inbox: {e!r}", file=sys.stderr)
 URL = re.compile(r"https?://[^\s<>()\[\]«»\"']+[^\s<>()\[\]«»\"'.,;:!?،؛]")
 
 
@@ -952,10 +1006,8 @@ def start_draft(msg: dict, kind: str, slug: str | None = None, quiet: bool = Fal
     src = msg.get("reply_to_message")
     taken = []
     if src and not (src.get("from") or {}).get("is_bot"):
-        # /article as a reply: that post, and what the member forwarded after it
-        recent = RECENT.pop(key, [])
-        later = [m for m in recent if m["message_id"] > src["message_id"]]
-        taken = [src] + later
+        # /article as a reply: that post, and what was forwarded after it
+        taken = [src] + take_after(msg, src)
         PENDING.setdefault(key, []).extend(taken)
     text = START_EDIT.format(title=title) if kind == "edit" else START_NEW
     numbers = sum(1 for m in taken if is_number_post(m.get("text") or m.get("caption")))
@@ -1511,9 +1563,7 @@ def handle(msg: dict):
         flush(key)
     parsed = parsed or prompt_answer(msg, text)
     if not parsed:
-        recent = RECENT.setdefault(key, [])
-        recent.append(msg)
-        del recent[:-300]
+        remember(msg)
         if str(msg["chat"]["id"]) == CHAT_ID:
             maybe_offer_fetch(msg)
         return
@@ -1591,6 +1641,7 @@ def main():
         sh("git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com")
         sync_main(force=True)
         load_sessions()
+        load_inbox()
         try:
             tg("setMyCommands", commands=json.dumps(
                 [{"command": c, "description": d} for c, d in COMMANDS], ensure_ascii=False))
@@ -1600,6 +1651,7 @@ def main():
     try:
         listen()
     finally:
+        save_inbox()
         start_next_run()
 
 
